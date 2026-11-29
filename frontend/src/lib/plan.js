@@ -2,6 +2,10 @@
 // (0-based, end exclusive). The backend owns the instrument catalog and validation;
 // each layer arrives with its name, color, synth engine and pattern kind resolved.
 
+// Per-instrument sound controls (mirrors FX_LIMITS in backend/grave/plan_schema.py).
+export const DEFAULT_FX = { pitch: 0, fine: 0, pan: 0, reverb: 0, lowpass: 20000, highpass: 20, drive: 0 }
+export const isDefaultFx = (fx) => Object.entries(DEFAULT_FX).every(([k, v]) => (fx?.[k] ?? v) === v)
+
 export function planToArr(plan, analysis, previous) {
   const old = Object.fromEntries((previous?.layers ?? []).map((l) => [l.id, l]))
   return {
@@ -31,6 +35,7 @@ export function planToArr(plan, analysis, previous) {
       reason: l.reason,
       params: l.params,
       patch: l.patch ?? null,
+      fx: { ...DEFAULT_FX, ...(l.fx ?? {}) },
       regions: l.regions.map((r) => ({ start: r.start_bar - 1, end: r.end_bar, why: r.why, pattern: r.pattern })),
     })),
   }
@@ -49,6 +54,7 @@ export function arrToPlan(arr) {
       reason: l.reason,
       params: l.params,
       ...(l.patch ? { kind: l.kind, role: l.role, patch: l.patch } : {}),
+      fx: l.fx,
       regions: l.regions.map((r) => ({ start_bar: r.start + 1, end_bar: r.end, why: r.why ?? '', pattern: r.pattern })),
     })),
   }

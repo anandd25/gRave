@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DEFAULT_FX, isDefaultFx } from '../lib/plan'
 
 const pct = (v) => `${Math.round(v * 100)}%`
 const BOX = 'rounded-lg border border-spirit/30 bg-tomb p-4'
@@ -253,6 +254,34 @@ function PatternEditor({ layer, region, onChange }) {
   )
 }
 
+// Sound controls every instrument has: pitch, pan, reverb, filters, drive.
+function SoundControls({ layer, onFx }) {
+  const fx = { ...DEFAULT_FX, ...layer.fx }
+  const id = (n) => `${layer.id}-fx-${n}`
+  const set = (k) => (v) => onFx({ ...fx, [k]: v })
+  const signed = (unit) => (v) => `${v > 0 ? '+' : ''}${v}${unit}`
+  return (
+    <fieldset className="mb-3 space-y-3 rounded border border-spirit/20 p-2">
+      <legend className="flex w-full items-center justify-between px-1 text-xs text-spirit">
+        <span>Sound</span>
+        <button type="button" onClick={() => onFx({ ...DEFAULT_FX })} disabled={isDefaultFx(fx)}
+          className="rounded border border-spirit/40 px-2 text-[10px] text-bone/70 hover:border-spirit disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-ecto">
+          Reset
+        </button>
+      </legend>
+      <Slider id={id('pitch')} label="Pitch" min={-12} max={12} step={1} value={fx.pitch} fmt={signed(' st')} onChange={set('pitch')} />
+      <Slider id={id('fine')} label="Fine tune" min={-100} max={100} step={1} value={fx.fine} fmt={signed(' ct')} onChange={set('fine')} />
+      <Slider id={id('pan')} label="Pan" min={-1} max={1} step={0.05} value={fx.pan}
+        fmt={(v) => (v === 0 ? 'center' : `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? 'L' : 'R'}`)} onChange={set('pan')} />
+      <Slider id={id('reverb')} label="Reverb" min={0} max={1} step={0.05} value={fx.reverb} fmt={pct} onChange={set('reverb')} />
+      <LogSlider id={id('lowpass')} label="Brightness (low-pass Hz)" min={200} max={20000} value={fx.lowpass} onChange={set('lowpass')} />
+      <LogSlider id={id('highpass')} label="Low cut (high-pass Hz)" min={20} max={2000} value={fx.highpass} onChange={set('highpass')} />
+      <Slider id={id('drive')} label="Drive" min={0} max={1} step={0.05} value={fx.drive} fmt={pct} onChange={set('drive')} />
+      <p className="text-[10px] text-bone/40">Pitch works like a sampler: drums retune too. Pan and reverb change instantly.</p>
+    </fieldset>
+  )
+}
+
 function LayerInspector({ arr, layer, spec, patchSpec, onUpdateLayer, onRemoveLayer }) {
   const [ri, setRi] = useState(0)
   const idx = Math.min(ri, layer.regions.length - 1)
@@ -277,6 +306,8 @@ function LayerInspector({ arr, layer, spec, patchSpec, onUpdateLayer, onRemoveLa
       {layer.reason && (
         <p className="mb-3 text-xs leading-relaxed text-bone/70"><span className="text-ecto">Why: </span>{layer.reason}</p>
       )}
+
+      <SoundControls layer={layer} onFx={(fx) => onUpdateLayer(layer.id, (l) => ({ ...l, fx }))} />
 
       <fieldset className="mb-3">
         <legend className="mb-1 text-xs text-bone/50">Sections (pick one to edit its pattern)</legend>

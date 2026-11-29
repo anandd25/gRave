@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import Waveform from './Waveform'
 import { barRange } from '../lib/plan'
 
@@ -39,10 +40,58 @@ function LaneHeader({ label, color, mix, selected, onSelect, onMix }) {
   )
 }
 
+// Room a block may use: between the previous and next block of the same instrument.
+function bounds(layer, i, bars) {
+  return { min: layer.regions[i - 1]?.end ?? 0, max: layer.regions[i + 1]?.start ?? bars }
+}
+
+// New start/end after dragging `db` bars. mode: move | start (left edge) | end (right edge).
+function applyDelta(mode, s0, e0, db, min, max) {
+  if (mode === 'move') {
+    const len = e0 - s0
+    const s = Math.min(Math.max(min, s0 + db), max - len)
+    return { start: s, end: s + len }
+  }
+  if (mode === 'start') return { start: Math.min(Math.max(min, s0 + db), e0 - 1), end: e0 }
+  return { start: s0, end: Math.max(Math.min(max, e0 + db), s0 + 1) }
+}
+
 export default function ArrangementView({
   arr, peaks, timelineSec, vocalMix, onVocalMix, onLayerMix,
-  selectedId, onSelect, changedIds, progress,
+  selectedId, onSelect, changedIds, progress, onRegionChange,
 }) {
+  const [drag, setDrag] = useState(null) // live preview while a block is being dragged
+  const dragRef = useRef(null)
+  const commitRef = useRef(onRegionChange)
+  commitRef.current = onRegionChange
+  const dragging = drag !== null
+
+  useEffect(() => {
+    if (!dragging) return undefined
+    const move = (e) => {
+      const d = dragRef.current
+      if (!d) return
+      const db = Math.round((e.clientX - d.x0) / d.barPx)
+      const next = { ...d, ...applyDelta(d.mode, d.s0, d.e0, db, d.min, d.max) }
+      dragRef.current = next
+      setDrag(next)
+    }
+    const up = () => {
+      const d = dragRef.current
+      dragRef.current = null
+      setDrag(null)
+      if (d && (d.start !== d.s0 || d.end !== d.e0)) commitRef.current?.(d.layerId, d.index, { start: d.start, end: d.end })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+  }, [dragging])
+
   if (!arr || !timelineSec) {
     return (
       <section aria-label="Arrangement" className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-spirit/30 bg-tomb/60 p-6 text-center text-sm text-bone/50">
@@ -56,6 +105,28 @@ export default function ArrangementView({
   const pctOf = (sec) => `${(sec / timelineSec) * 100}%`
   const at = (bar) => pctOf(off + bar * barSec) // bar position on the timeline
   const span = (bars) => pctOf(bars * barSec)
+
+  function startDrag(e, layer, i, mode) {
+    if (e.button !== 0 || !onRegionChange) return
+    e.stopPropagation()
+    const lane = e.currentTarget.closest('[data-lane]')
+    const barPx = (lane.getBoundingClientRect().width * barSec) / timelineSec
+    const r = layer.regions[i]
+    const d = { layerId: layer.id, index: i, mode, x0: e.clientX, barPx, s0: r.start, e0: r.end, start: r.start, end: r.end,
+      ...bounds(layer, i, arr.bars) }
+    dragRef.current = d
+    setDrag(d)
+  }
+
+  // Keyboard: arrows slide the block one bar, Shift+arrows change its length.
+  function onBlockKey(e, layer, i) {
+    if (!onRegionChange || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+    e.preventDefault()
+    const r = layer.regions[i]
+    const { min, max } = bounds(layer, i, arr.bars)
+    const next = applyDelta(e.shiftKey ? 'end' : 'move', r.start, r.end, e.key === 'ArrowLeft' ? -1 : 1, min, max)
+    if (next.start !== r.start || next.end !== r.end) onRegionChange(layer.id, i, next)
+  }
 
   // Bar lines start at the beat grid offset, not at zero.
   const grid = (
@@ -76,6 +147,7 @@ export default function ArrangementView({
       <div className="flex border-b border-spirit/20 bg-tomb">
         <div className="w-48 shrink-0 border-r border-spirit/20 p-2 text-[10px] uppercase tracking-widest text-bone/40">
           {arr.bpm} BPM · {arr.keyLabel}
+          <p className="mt-1 normal-case tracking-normal text-bone/30">Drag blocks to slide, edges to resize</p>
         </div>
         <div className="relative h-12 flex-1">
           {Array.from({ length: arr.bars }, (_, i) =>
@@ -117,33 +189,50 @@ export default function ArrangementView({
             selected={selectedId === layer.id} onSelect={() => onSelect(layer.id)}
             onMix={(patch) => onLayerMix(layer.id, patch)}
           />
-          <div className="relative h-20 flex-1 bg-crypt/60">
+          <div className="relative h-20 flex-1 bg-crypt/60" data-lane>
             {grid}
             <div className="absolute inset-y-1 left-0 w-full opacity-60">
               <Waveform peaks={peaks[layer.id]} color={layer.color} progress={progress} label={`${layer.name} waveform`} />
             </div>
-            {layer.regions.map((r, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => onSelect(layer.id)}
-                title={r.why || layer.reason}
-                aria-label={`${layer.name}, ${barRange(r)}. ${r.why || layer.reason}`}
-                className={`absolute inset-y-1 overflow-hidden rounded border px-1 text-left text-[10px] font-bold leading-4 focus-visible:outline-2 focus-visible:outline-ecto ${
-                  changedIds.includes(layer.id) ? 'ring-2 ring-ecto' : ''
-                } ${layer.mute ? 'opacity-40' : ''}`}
-                style={{
-                  left: at(r.start),
-                  width: span(r.end - r.start),
-                  borderColor: layer.color,
-                  background: `${layer.color}26`,
-                  color: layer.color,
-                }}
-              >
-                <span className="block truncate">{layer.name}</span>
-                <span className="block truncate font-normal opacity-80">{barRange(r)}</span>
-              </button>
-            ))}
+            {layer.regions.map((region, i) => {
+              const live = drag && drag.layerId === layer.id && drag.index === i
+              const r = live ? { ...region, start: drag.start, end: drag.end } : region
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => onSelect(layer.id)}
+                  onPointerDown={(e) => startDrag(e, layer, i, 'move')}
+                  onKeyDown={(e) => onBlockKey(e, layer, i)}
+                  title={`${r.why || layer.reason}\nDrag to slide, drag the edges to resize.`}
+                  aria-label={`${layer.name}, ${barRange(r)}. ${r.why || layer.reason}. Arrow keys slide it, Shift plus arrow keys resize it.`}
+                  className={`group absolute inset-y-1 touch-none select-none overflow-hidden rounded border px-2 text-left text-[10px] font-bold leading-4 focus-visible:outline-2 focus-visible:outline-ecto ${
+                    live ? 'z-10 cursor-grabbing ring-2 ring-bone' : 'cursor-grab'
+                  } ${changedIds.includes(layer.id) && !live ? 'ring-2 ring-ecto' : ''} ${layer.mute ? 'opacity-40' : ''}`}
+                  style={{
+                    left: at(r.start),
+                    width: span(r.end - r.start),
+                    borderColor: layer.color,
+                    background: `${layer.color}${live ? '44' : '26'}`,
+                    color: layer.color,
+                  }}
+                >
+                  <span className="block truncate">{layer.name}</span>
+                  <span className="block truncate font-normal opacity-80">{barRange(r)}</span>
+                  {['start', 'end'].map((edge) => (
+                    <span
+                      key={edge}
+                      aria-hidden="true"
+                      onPointerDown={(e) => startDrag(e, layer, i, edge)}
+                      className={`absolute inset-y-0 w-2 cursor-ew-resize opacity-0 transition-opacity group-hover:opacity-100 ${
+                        edge === 'start' ? 'left-0' : 'right-0'
+                      } ${live && drag.mode === edge ? 'opacity-100' : ''}`}
+                      style={{ background: layer.color }}
+                    />
+                  ))}
+                </button>
+              )
+            })}
           </div>
         </div>
       ))}

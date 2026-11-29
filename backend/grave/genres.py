@@ -240,9 +240,12 @@ def resolve(genre: str, brief: str, analysis: dict) -> str:
     return detect(brief) or guess(analysis)
 
 
-def fit_tempo(gid: str, bpm: int) -> int:
-    """Half or double the tempo if that lands in the genre's usual range; else keep it."""
-    lo, hi = GENRES[gid]["bpm"]
+def fit_tempo(gid: str, bpm: int, prefer: tuple[int, int] | None = None) -> int:
+    """Half or double the tempo if that lands in the usual range; else keep it.
+
+    `prefer` (e.g. a researched reference's BPM range) wins over the genre's range.
+    """
+    lo, hi = prefer or GENRES[gid]["bpm"]
     if lo <= bpm <= hi:
         return bpm
     for factor in (2, 0.5):

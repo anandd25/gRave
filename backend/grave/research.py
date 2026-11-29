@@ -34,20 +34,28 @@ def configured() -> bool:
     return bool(_key())
 
 
+# Sites that explain HOW music is made (gear, drums, mixing), preferred for reference lookups.
+PRODUCTION_SITES = (
+    "musicradar.com", "attackmagazine.com", "soundonsound.com", "mixonline.com", "splice.com",
+    "reddit.com", "genius.com", "wikipedia.org", "pitchfork.com", "edmprod.com", "native-instruments.com",
+)
+
+
 @functools.lru_cache(maxsize=32)
-def _search(query: str) -> tuple[str, tuple]:
+def _search(query: str, depth: str = "basic", prefer: tuple = (), results: int = 5) -> tuple[str, tuple]:
     key = _key()
+    body = {
+        "query": query, "search_depth": depth, "max_results": results,
+        "chunks_per_source": 3 if depth == "advanced" else 2, "include_answer": "basic",
+    }
+    if prefer:
+        body.update(include_domains=list(prefer), include_domains_mode="prefer")
     try:
-        r = httpx.post(
-            TAVILY_URL,
-            headers={"Authorization": f"Bearer {key}"},
-            json={
-                "query": query, "search_depth": "basic", "max_results": 5,
-                "chunks_per_source": 2, "include_answer": "basic",
-            },
-            timeout=25.0,
-            verify=tls(),
-        )
+        r = httpx.post(TAVILY_URL, headers={"Authorization": f"Bearer {key}"}, json=body, timeout=30.0, verify=tls())
+        if r.status_code == 400 and prefer:  # older API without "prefer": search the whole web instead
+            for k in ("include_domains", "include_domains_mode"):
+                body.pop(k)
+            r = httpx.post(TAVILY_URL, headers={"Authorization": f"Bearer {key}"}, json=body, timeout=30.0, verify=tls())
         r.raise_for_status()
         data = r.json()
     except httpx.HTTPStatusError as e:
@@ -58,6 +66,9 @@ def _search(query: str) -> tuple[str, tuple]:
             raise ResearchError("Tavily usage limit reached, so I planned without web research.") from None
         raise ResearchError(f"Tavily returned {code}.") from None
     except httpx.HTTPError as e:
+        if "CERTIFICATE_VERIFY_FAILED" in str(e):
+            raise ResearchError("Could not reach Tavily: HTTPS is being inspected (antivirus). "
+                                "Run .\\.venv\\Scripts\\python.exe -m pip install truststore in backend/.") from None
         raise ResearchError(f"Could not reach Tavily ({type(e).__name__}).") from None
     except ValueError:
         raise ResearchError("Tavily sent a response I could not read.") from None
@@ -67,6 +78,26 @@ def _search(query: str) -> tuple[str, tuple]:
         if isinstance(x, dict)
     )
     return str(data.get("answer") or ""), results
+
+
+def search_reference(subject: str, max_chars: int = 3500) -> dict:
+    """Deep search for how an artist, song, producer or style is produced.
+
+    Returns {"query", "notes", "sources"}; raises ResearchError on failure.
+    """
+    query = (f"{subject} production style: how the beats are made, drums, bass, synths, instruments, "
+             "tempo, mixing, producers")[:390]
+    answer, results = _search(query, "advanced", PRODUCTION_SITES, 6)
+    notes = answer.strip()
+    for title, _url, content in results:
+        if len(notes) >= max_chars:
+            break
+        notes += f"\n- {title}: {' '.join(content.split())[:700]}"
+    return {
+        "query": query,
+        "notes": notes[:max_chars].strip(),
+        "sources": [{"title": t or u, "url": u} for t, u, _ in results if u.startswith("http")][:5],
+    }
 
 
 def research(text: str) -> dict | None:

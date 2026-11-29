@@ -96,9 +96,42 @@ def estimate_tokens(text: str) -> int:
     return len(text) // 3 + 20
 
 
-def _answer_budget(system: str, user: str) -> int:
+def _answer_budget(system: str, user: str, cap: int | None = None) -> int:
     room = _tpm_limit() - estimate_tokens(system) - estimate_tokens(user) - 300
+    if cap:  # small answers (production cards) skip the plan-sized minimum
+        return max(400, min(cap, room))
     return max(MIN_ANSWER_TOKENS, min(MAX_ANSWER_TOKENS, room))
+
+
+MAX_RATE_WAIT = 45.0  # seconds we are willing to wait for Groq's per-minute window to free up
+
+
+def _retry_after(r: httpx.Response) -> float | None:
+    """Seconds to wait from a 429: the retry-after header, or 'try again in 1m2.5s' in the body."""
+    header = r.headers.get("retry-after")
+    try:
+        if header:
+            return float(header)
+    except ValueError:
+        pass
+    m = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", r.text or "")
+    return (int(m.group(1) or 0) * 60 + float(m.group(2))) if m else None
+
+
+def _post(url: str, headers: dict, payload: dict) -> httpx.Response:
+    """POST, waiting out short rate limits (429) up to twice instead of failing."""
+    import time
+
+    r = httpx.post(url, headers=headers, json=payload, timeout=TIMEOUT, verify=tls())
+    for _ in range(2):
+        if r.status_code != 429:
+            break
+        wait = _retry_after(r)
+        if wait is None or wait > MAX_RATE_WAIT:
+            break
+        time.sleep(wait + 0.5)
+        r = httpx.post(url, headers=headers, json=payload, timeout=TIMEOUT, verify=tls())
+    return r
 
 
 def _tpm_numbers(body: str) -> tuple[int | None, int | None]:
@@ -154,7 +187,8 @@ def _explain(cfg: dict, e: httpx.HTTPStatusError) -> str:
     return f"{cfg['provider']} returned {code}: {body}"
 
 
-def complete(system: str, user: str) -> str:
+def complete(system: str, user: str, max_answer: int | None = None) -> str:
+    """Send one chat request and return the text. `max_answer` caps the reply size (tokens)."""
     cfg = get_config()
     if not cfg:
         raise LLMError("No AI model configured. Add a key to backend/.env (see backend/.env.example).")
@@ -182,25 +216,27 @@ def complete(system: str, user: str) -> str:
             # Groq counts the reserved answer tokens toward the per-minute limit, so reserve
             # only what is left after the prompt. JSON mode keeps the plan parseable;
             # gpt-oss models "think" first, so keep that short.
-            payload["max_completion_tokens"] = _answer_budget(system, user)
+            payload["max_completion_tokens"] = _answer_budget(system, user, max_answer)
             payload["response_format"] = {"type": "json_object"}
             if "gpt-oss" in cfg["model"]:
                 payload["reasoning_effort"] = "low"
+        elif max_answer:
+            payload["max_tokens"] = max_answer
         url = f"{cfg['base']}/chat/completions"
-        r = httpx.post(url, headers=headers, json=payload, timeout=TIMEOUT, verify=tls())
+        r = _post(url, headers, payload)
         if r.status_code == 413 and "max_completion_tokens" in payload:
             # Our estimate was off: use Groq's own numbers and retry once.
             limit, requested = _tpm_numbers(r.text)
             if limit and requested:
                 smaller = payload["max_completion_tokens"] - (requested - limit) - 200
-                if smaller >= MIN_ANSWER_TOKENS:
+                if smaller >= min(MIN_ANSWER_TOKENS, max_answer or MIN_ANSWER_TOKENS):
                     payload["max_completion_tokens"] = smaller
-                    r = httpx.post(url, headers=headers, json=payload, timeout=TIMEOUT, verify=tls())
+                    r = _post(url, headers, payload)
         if r.status_code == 400 and "response_format" in payload:
             # This model may not support JSON mode or reasoning_effort: retry plain.
             for optional in ("response_format", "reasoning_effort"):
                 payload.pop(optional, None)
-            r = httpx.post(url, headers=headers, json=payload, timeout=TIMEOUT, verify=tls())
+            r = _post(url, headers, payload)
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"] or ""
     except httpx.HTTPStatusError as e:

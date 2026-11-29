@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 
 export default function VocalIntake({
-  vocalName, busy, error: parentError, brief, onBrief, genre, genres, onGenre, onVocal, onReproduce,
+  vocalName, busy, error: parentError, brief, onBrief, genre, genres, onGenre, refs, onRefs, onVocal, onReproduce,
 }) {
   const [recording, setRecording] = useState(false)
   const [localError, setError] = useState('')
@@ -59,6 +59,14 @@ export default function VocalIntake({
           ))}
         </select>
       </div>
+
+      <label htmlFor="refs" className="text-xs text-bone/70">Sounds like… (artists, songs or styles, optional)</label>
+      <input
+        id="refs" value={refs} maxLength={300} onChange={(e) => onRefs(e.target.value)} disabled={busy}
+        placeholder="e.g. Gunna, Tame Impala"
+        className="mb-1 mt-1 w-full rounded border border-spirit/40 bg-crypt px-3 py-2 text-sm placeholder:text-bone/30 focus-visible:outline-2 focus-visible:outline-ecto"
+      />
+      <p className="mb-3 text-[11px] text-bone/40">The producer researches how they make their music on the web. Up to 2.</p>
 
       <label htmlFor="brief" className="text-xs text-bone/70">What do you want? (optional)</label>
       <textarea

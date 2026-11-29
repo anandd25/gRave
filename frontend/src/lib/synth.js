@@ -10,15 +10,21 @@ let SWING = 0
 // layer.engine picks the synth; the plan says which bars, steps and notes to play.
 export async function renderLayer(layer, info) {
   const { bpm, key, bars, offset } = info
-  const barSec = 240 / bpm
+  const fx = layer.fx ?? {}
+  // Pitch works like a sampler / varispeed: render the layer stretched in time by `ratio`,
+  // then play it back `ratio` times faster. Timing lands back on the grid and every sound,
+  // drums included, moves by the chosen semitones.
+  const ratio = 2 ** (((fx.pitch ?? 0) + (fx.fine ?? 0) / 100) / 12)
+  const barSec = (240 / bpm) * ratio
   const step = barSec / 16
-  const total = offset + bars * barSec + 4 // tail for ringing bells and reverbs
+  const shift = offset * ratio
+  const total = shift + bars * barSec + 4 * ratio // tail for ringing bells and reverbs
   const ctx = new OfflineAudioContext(1, Math.ceil(total * SR), SR)
 
   // Shift the whole layer so the beat grid lines up with the vocal's beats.
   const out = ctx.createGain()
-  const delay = ctx.createDelay(Math.max(1, offset + 0.5))
-  delay.delayTime.value = offset
+  const delay = ctx.createDelay(Math.max(1, shift + 0.5))
+  delay.delayTime.value = shift
   out.connect(delay).connect(ctx.destination)
 
   const noise = ctx.createBuffer(1, SR, SR)
@@ -30,7 +36,8 @@ export async function renderLayer(layer, info) {
   const engine = ENGINES[layer.engine]
   if (engine) engine({ ctx, out, noise, barSec, step, key, rng: mulberry32(99) }, layer.params, layer.regions, layer)
 
-  const buffer = await ctx.startRendering()
+  let buffer = await ctx.startRendering()
+  buffer = await applySoundControls(buffer, ratio, fx)
   // Normalize so volume sliders behave consistently across layers.
   const d = buffer.getChannelData(0)
   let peak = 0
@@ -40,6 +47,43 @@ export async function renderLayer(layer, info) {
     for (let i = 0; i < d.length; i++) d[i] *= g
   }
   return buffer
+}
+
+// Second pass: speed change for pitch, then low cut, brightness and drive at their real Hz.
+// Pan and reverb are applied live in the playback engine, so they need no re-render.
+async function applySoundControls(buffer, ratio, fx) {
+  const lowpass = fx.lowpass ?? 20000
+  const highpass = fx.highpass ?? 20
+  const drive = fx.drive ?? 0
+  if (ratio === 1 && lowpass >= 20000 && highpass <= 20 && drive <= 0) return buffer
+
+  const ctx = new OfflineAudioContext(1, Math.ceil(buffer.length / ratio), SR)
+  const src = ctx.createBufferSource()
+  src.buffer = buffer
+  src.playbackRate.value = ratio
+  let node = src
+  if (highpass > 20) {
+    const hp = filter(ctx, 'highpass', highpass, 0.7)
+    node.connect(hp)
+    node = hp
+  }
+  if (lowpass < 20000) {
+    const lp = filter(ctx, 'lowpass', lowpass, 0.7)
+    node.connect(lp)
+    node = lp
+  }
+  if (drive > 0) {
+    const ws = ctx.createWaveShaper()
+    const k = 1 + drive * 15
+    const curve = new Float32Array(2048)
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(k * (i / 1024 - 1)) / Math.tanh(k)
+    ws.curve = curve
+    node.connect(ws)
+    node = ws
+  }
+  node.connect(ctx.destination)
+  src.start(0)
+  return ctx.startRendering()
 }
 
 // ---- scheduling helpers -------------------------------------------------------

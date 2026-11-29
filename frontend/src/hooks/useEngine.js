@@ -17,7 +17,6 @@ export function useEngine(mix, reverb) {
   const ctxRef = useRef(null)
   const impulseRef = useRef(null)
   const gainsRef = useRef({})
-  const wetRef = useRef(null)
   const sourcesRef = useRef([])
   const startedAtRef = useRef(0)
   const rafRef = useRef(0)
@@ -36,15 +35,17 @@ export function useEngine(mix, reverb) {
   const refreshDuration = () =>
     setDuration(Math.max(0, ...Object.values(buffersRef.current).map((b) => b.duration)))
 
+  // Volume, mute/solo, pan and reverb send update live while playing (no re-render).
   const applyGains = useCallback(() => {
     const anySolo = Object.values(mix).some((m) => m.solo)
-    for (const [id, gain] of Object.entries(gainsRef.current)) {
+    for (const [id, nodes] of Object.entries(gainsRef.current)) {
       const m = mix[id]
       if (!m) continue
       const audible = !m.mute && (!anySolo || m.solo)
-      gain.gain.value = audible ? m.volume : 0
+      nodes.gain.gain.value = audible ? m.volume : 0
+      nodes.pan.pan.value = id === 'vocal' ? 0 : (m.fx?.pan ?? 0)
+      nodes.send.gain.value = (id === 'vocal' ? reverb : (m.fx?.reverb ?? 0)) * 0.9
     }
-    if (wetRef.current) wetRef.current.gain.value = reverb * 0.9
   }, [mix, reverb])
 
   useEffect(applyGains, [applyGains])
@@ -66,24 +67,21 @@ export function useEngine(mix, reverb) {
     const total = Math.max(0, ...Object.values(buffersRef.current).map((b) => b.duration))
     if (!total) return
     gainsRef.current = {}
-    wetRef.current = null
+    // One shared crypt reverb; every track (vocal included) has its own send level.
+    if (!impulseRef.current) impulseRef.current = makeImpulse(ctx)
+    const conv = ctx.createConvolver()
+    conv.buffer = impulseRef.current
+    conv.connect(ctx.destination)
     for (const [id, buffer] of Object.entries(buffersRef.current)) {
       const src = ctx.createBufferSource()
       const gain = ctx.createGain()
+      const pan = ctx.createStereoPanner()
+      const send = ctx.createGain()
       src.buffer = buffer
       src.connect(gain)
-      gain.connect(ctx.destination)
-      if (id === 'vocal') {
-        if (!impulseRef.current) impulseRef.current = makeImpulse(ctx)
-        const conv = ctx.createConvolver()
-        conv.buffer = impulseRef.current
-        const wet = ctx.createGain()
-        gain.connect(conv)
-        conv.connect(wet)
-        wet.connect(ctx.destination)
-        wetRef.current = wet
-      }
-      gainsRef.current[id] = gain
+      gain.connect(pan).connect(ctx.destination)
+      gain.connect(send).connect(conv)
+      gainsRef.current[id] = { gain, pan, send }
       src.start()
       sourcesRef.current.push(src)
     }

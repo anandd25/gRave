@@ -110,6 +110,7 @@ async def produce(
     file: UploadFile = File(...),
     brief: str = Form(""),
     genre: str = Form(genres.AUTO),
+    references: str = Form(""),
     bpm: float | None = Form(None),
 ):
     """Analyze the vocal, then let the AI producer plan the beat around it."""
@@ -127,7 +128,9 @@ async def produce(
         def reanalyze(new_bpm: int) -> dict:  # half/double time for the genre
             return analyze_vocal(str(path), new_bpm)
 
-        result = await run_in_threadpool(producer_ai.produce, analysis, brief[:1000], genre, reanalyze)
+        result = await run_in_threadpool(
+            producer_ai.produce, analysis, brief[:1000], genre, reanalyze, references[:300]
+        )
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise

@@ -1,0 +1,57 @@
+{
+  "name": "slowly fading instruments",
+  "kind": "genre",
+  "summary": "Evolving drum‑and‑bass with atmospheric fades and layered bass",
+  "genre": null,
+  "bpm": [
+    160,
+    180
+  ],
+  "swing": 0.15,
+  "mood": "intense yet atmospheric",
+  "drums": "tight 2‑step breakbeat, layered kick + snare, crisp closed hi‑hats, occasional open hats and shakers; side‑chained to bass",
+  "bass": "layered sub‑808 and mid‑range synth bass, heavy distortion on the top layer, side‑chained to kick",
+  "harmony": "ambient pads, arpeggiated synths, subtle reverb‑drenched chords, often minor tonalities",
+  "sound_design": "high‑pass sweeps, resonant filter automation, parallel compression, reverb tails, occasional glitch risers",
+  "arrangement": "intro pads/arps → gradual filter‑in drums/bass → full drop → stripped‑back breakdown → second drop → outro fade‑out automation",
+  "avoid": "overly busy percussion during fade‑outs; static bass without side‑chain; bright, unfiltered synths that mask fades",
+  "instruments": [
+    "808_sub",
+    "808_distorted",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "shaker",
+    "dark_pad",
+    "synth_lead"
+  ],
+  "custom_sounds": [
+    "filtered, slowly opening riser sweeps",
+    "mid‑range bass growl with subtle pitch glide",
+    "reverb‑heavy atmospheric pad that fades into silence"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "Step-by-Step Guide to Producing Drum and Bass Like Sub Focus, A.M.C, and Delta Heavy | Beatportal",
+      "url": "https://www.beatportal.com/articles/818379-step-by-step-guide-to-producing-drum-and-bass-like-sub-focus-a-m-c-and-delta-heavy"
+    },
+    {
+      "title": "How To Produce HEAVY Melodic Drum & Bass (Full Guide)",
+      "url": "https://www.youtube.com/watch?v=f9gfbkiAENc"
+    },
+    {
+      "title": "Mixing beats: essential skills for hip hop, rap, and electronic music producers – Native Instruments Blog",
+      "url": "https://blog.native-instruments.com/mixing-beats"
+    },
+    {
+      "title": "Glossary · Music Production Terms | Music Producer Lab",
+      "url": "https://musicproducerlab.org/glossary.html"
+    },
+    {
+      "title": "How to add energy to slow tempo music productions? - Facebook",
+      "url": "https://www.facebook.com/groups/172163046151844/posts/5505270849507677"
+    }
+  ],
+  "created": "2026-11-24"
+}

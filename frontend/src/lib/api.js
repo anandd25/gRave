@@ -60,11 +60,12 @@ export async function getGenres() {
   }
 }
 
-export async function produce(wavBlob, brief, genre, bpm) {
+export async function produce(wavBlob, brief, genre, references, bpm) {
   const form = new FormData()
   form.append('file', wavBlob, 'vocal.wav')
   form.append('brief', brief ?? '')
   form.append('genre', genre || 'auto')
+  form.append('references', references ?? '')
   if (bpm) form.append('bpm', String(bpm))
   return (await request('/api/produce', { method: 'POST', body: form })).json()
 }

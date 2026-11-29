@@ -1,0 +1,57 @@
+{
+  "name": "weekend",
+  "kind": "artist",
+  "summary": "Dark, atmospheric R&B with cinematic synths and heavy 808 bass",
+  "genre": "rnb",
+  "bpm": [
+    90,
+    115
+  ],
+  "swing": 0.15,
+  "mood": "brooding, sensual, late‑night",
+  "drums": "tight 808 kick, crisp snare/clap on 2‑4, shuffled hi‑hats with occasional 16th rolls, subtle percussive clicks",
+  "bass": "distorted 808_sub with glide, sub‑sidechain to kick, occasional reese growl for tension",
+  "harmony": "moody minor seventh chords, layered warm_pad and dark_pad, occasional electric‑piano Rhodes voicings",
+  "sound_design": "glitchy vocal chops, reverb‑heavy synth_lead, tape‑saturated vinyl_crackle, subtle noise_riser builds",
+  "arrangement": "intro FX → 8‑bar chord loop → drop with full drums/bass → verse (sparser) → pre‑chorus build → full chorus, bridge with atmospheric strings, outro fade",
+  "avoid": "bright pop synth leads, overly busy percussion, major‑key progressions",
+  "instruments": [
+    "808_sub",
+    "808_distorted",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "hihat_open",
+    "rhodes",
+    "dark_pad"
+  ],
+  "custom_sounds": [
+    "vocal pitch‑shifts with formant filtering",
+    "ambient haunted_organ drones",
+    "glitchy reversed synth stabs"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "Learn | How to Make a Beat: Everything You Need to Get Started",
+      "url": "https://www.avid.com/pro-tools/learn/beat-making"
+    },
+    {
+      "title": "7 drum patterns every producer should know – Native Instruments",
+      "url": "https://www.native-instruments.com/blogs/blog/drum-patterns"
+    },
+    {
+      "title": "How do music producers make their drum beats sound natural and ...",
+      "url": "https://www.quora.com/How-do-music-producers-make-their-drum-beats-sound-natural-and-dynamic-as-opposed-to-stiff-and-electronic"
+    },
+    {
+      "title": "Beat Production 101: Make a Beat from Start to Finish",
+      "url": "https://splice.com/blog/how-to-make-beats-for-a-song"
+    },
+    {
+      "title": "How To Make House Music: An Easy Guide (2025) - EDMProd",
+      "url": "https://www.edmprod.com/how-to-make-house-music"
+    }
+  ],
+  "created": "2026-11-24"
+}

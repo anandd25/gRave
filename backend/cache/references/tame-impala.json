@@ -1,0 +1,57 @@
+{
+  "name": "Tame Impala",
+  "kind": "artist",
+  "summary": "Dreamy, psychedelic pop‑rock with layered synths, amp‑processed drums and warm, melodic bass.",
+  "genre": null,
+  "bpm": [
+    90,
+    125
+  ],
+  "swing": 0.15,
+  "mood": "hypnotic, warm, nostalgic",
+  "drums": "layered 808 through guitar amp + analog drum synth, soft kick, gated snare, closed hi‑hat, subtle shakers",
+  "bass": "rounded 808_sub and synth_bass, processed with tube amp saturation and mild distortion",
+  "harmony": "lush warm_pad and dark_pad textures, arpeggiated synth_lead, extended jazz‑rock chords, heavy chorus/phaser on guitars",
+  "sound_design": "tape saturation, amp simulators, reverb‑dense space, filter sweeps, stereo widening, subtle vinyl_crackle",
+  "arrangement": "intro filter sweep, verse groove, pre‑chorus build, big chorus with layered synths, breakdown with solo guitar‑synth, outro fade‑out",
+  "avoid": "metal‑grade distortion, aggressive trap hi‑hat rolls, overly tight quantization",
+  "instruments": [
+    "808_sub",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "shaker",
+    "synth_lead",
+    "warm_pad",
+    "guitar"
+  ],
+  "custom_sounds": [
+    "amp‑distorted 808 thump",
+    "wet guitar‑synth hybrid with chorus/phaser",
+    "vintage tape‑saturated drum hits"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "How to Create a Tame Impala-style Track with Roland Cloud - Roland Articles",
+      "url": "https://articles.roland.com/how-to-create-a-tame-impala-style-track-with-roland-cloud"
+    },
+    {
+      "title": "Why Is Tame Impala's Production So Mesmerising?",
+      "url": "https://www.youtube.com/watch?v=UutEbFZ_P-w"
+    },
+    {
+      "title": "Tame Impala Breaks Down the Drum Production on \"Deadbeat\"",
+      "url": "https://www.youtube.com/watch?v=Pld6EOIF7xg"
+    },
+    {
+      "title": "How to Produce: TAME IMPALA - The Less I Know The Better | Synths, Guitar, Bass and Vocal Production",
+      "url": "https://www.youtube.com/watch?v=3WmlbKoa7RI"
+    },
+    {
+      "title": "Tame Impala - Wikipedia",
+      "url": "https://en.wikipedia.org/wiki/Tame_Impala"
+    }
+  ],
+  "created": "2026-11-24"
+}

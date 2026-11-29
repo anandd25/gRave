@@ -29,6 +29,7 @@ export default function App() {
   const [patchSpec, setPatchSpec] = useState(null)
   const [genres, setGenres] = useState(null)
   const [genre, setGenre] = useState('auto')
+  const [refs, setRefs] = useState('')
   const [vocalMix, setVocalMix] = useState(INITIAL_VOCAL_MIX)
   const [vocalName, setVocalName] = useState('')
   const [brief, setBrief] = useState('')
@@ -81,7 +82,9 @@ export default function App() {
       }
       let rendered = false
       for (const layer of arr.layers) {
-        const sig = JSON.stringify([layer.engine, layer.kind, layer.regions, layer.params, layer.patch, info])
+        const { pitch, fine, lowpass, highpass, drive } = layer.fx ?? {} // pan/reverb are live, no re-render
+        const sig = JSON.stringify([layer.engine, layer.kind, layer.regions, layer.params, layer.patch,
+          [pitch, fine, lowpass, highpass, drive], info])
         if (sigRef.current[layer.id] === sig) continue
         sigRef.current[layer.id] = sig
         setRendering(true)
@@ -106,7 +109,7 @@ export default function App() {
 
   async function runProduce(wav, briefText) {
     setStage('thinking')
-    const res = await produce(wav, briefText, genre)
+    const res = await produce(wav, briefText, genre, refs)
     const next = planToArr(res.plan, res.analysis)
     setAnalysis(res.analysis)
     setSessionId(res.session_id)
@@ -133,6 +136,7 @@ export default function App() {
         text: [res.plan.palette_reason, res.plan.reply || 'Here is what I placed and why:'].filter(Boolean).join(' '),
         changes: next.layers.map((l) => `${l.name} at ${regionsText(l.regions)}. ${l.reason}`),
         sources: res.research?.sources,
+        references: res.references,
       },
     ]
     if (res.notice) msgs.push({ role: 'ai', error: res.source === 'rules' && !!res.model, text: res.notice })
@@ -187,8 +191,10 @@ export default function App() {
         text: res.plan.reply || (res.changes.length ? 'Done.' : 'I left the arrangement as it was.'),
         changes: res.changes,
         sources: res.research?.sources,
+        references: res.references,
       })
       if (res.research?.error) say({ role: 'ai', error: true, text: res.research.error })
+      if (res.notice) say({ role: 'ai', error: true, text: res.notice })
     } catch (e) {
       say({ role: 'ai', error: true, text: e.message })
     } finally {
@@ -208,6 +214,13 @@ export default function App() {
   }
 
   const updateLayer = (id, fn) => setArr((a) => ({ ...a, layers: a.layers.map((l) => (l.id === id ? fn(l) : l)) }))
+
+  // Slide or resize one block on the timeline (undoable). Only that instrument re-renders.
+  function updateRegion(id, index, patch) {
+    setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
+    updateLayer(id, (l) => ({ ...l, regions: l.regions.map((r, i) => (i === index ? { ...r, ...patch } : r)) }))
+    setChangedIds([id])
+  }
 
   function removeLayer(id) {
     setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
@@ -238,7 +251,7 @@ export default function App() {
   const progress = engine.duration ? engine.time / engine.duration : 0
   const busyMsg =
     stage === 'listening' ? 'Listening to your vocal…'
-      : stage === 'thinking' ? 'The producer is planning your beat…'
+      : stage === 'thinking' ? 'Researching references and planning your beat (new references can take up to a minute)…'
         : rendering ? 'Building the sounds…' : ''
   const aiLabel =
     ai === undefined ? 'Checking backend…'
@@ -288,6 +301,7 @@ export default function App() {
               onSelect={setSelectedId}
               changedIds={changedIds}
               progress={progress}
+              onRegionChange={updateRegion}
             />
             <div className="grid gap-4 md:grid-cols-2">
               <Inspector
@@ -327,6 +341,8 @@ export default function App() {
               genre={genre}
               genres={genres}
               onGenre={setGenre}
+              refs={refs}
+              onRefs={setRefs}
               onVocal={handleVocal}
               onReproduce={handleReproduce}
             />

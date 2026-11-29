@@ -158,17 +158,18 @@ def _pattern(iid, a, start, end, rng, prof):
     return {"steps": list(c.get("steps", [0]))}, ""
 
 
-def choose_palette(prof: dict, brief: str, rng: random.Random) -> list[str]:
+def choose_palette(prof: dict, brief: str, rng: random.Random, extra=()) -> list[str]:
     wanted, banned = _brief_wishes(brief)
     palette = list(prof["core"]) + [rng.choice(opts) for opts in prof["options"]]
     ordered = []
-    for iid in wanted + palette:  # brief wishes first, so they survive the layer cap
+    for iid in [*wanted, *extra, *palette]:  # brief and reference wishes first, so they survive the layer cap
         if iid in CATALOG and iid not in ordered and iid not in banned:
             ordered.append(iid)
     return ordered[:MAX_LAYERS]
 
 
-def rule_based_plan(analysis: dict, brief: str = "", genre: str = genres.AUTO) -> dict:
+def rule_based_plan(analysis: dict, brief: str = "", genre: str = genres.AUTO, wanted=()) -> dict:
+    """`wanted`: extra catalog ids to include (e.g. from researched reference cards)."""
     a = analysis
     gid = genres.resolve(genre, brief, a)
     prof = GENRES[gid]
@@ -177,7 +178,7 @@ def rule_based_plan(analysis: dict, brief: str = "", genre: str = genres.AUTO) -
     ) + sum(ord(ch) for ch in brief + gid)
     rng = random.Random(seed)
     sections = compute_sections(a["bar_levels"])
-    palette = choose_palette(prof, brief, rng)
+    palette = choose_palette(prof, brief, rng, wanted)
 
     layers = []
     for iid in palette:

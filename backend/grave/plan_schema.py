@@ -169,9 +169,37 @@ def _custom_layer(lr: dict, bars: int, mode: str, taken: set[str]) -> dict | Non
         "volume": round(_num(lr.get("volume"), 0.05, 1.2, 0.4), 3),
         "reason": _text(lr.get("reason"), 280),
         "params": {},
+        "fx": sanitize_fx(lr.get("fx")),
         "patch": patch,
         "regions": regions,
     }
+
+
+# Per-layer sound controls, available on every instrument: (default, min, max).
+FX_LIMITS = {
+    "pitch": (0, -12, 12),        # semitones (sampler-style: drums retune too)
+    "fine": (0, -100, 100),       # cents
+    "pan": (0.0, -1.0, 1.0),      # left .. right
+    "reverb": (0.0, 0.0, 1.0),    # send to the shared reverb
+    "lowpass": (20000, 200, 20000),  # Hz, brightness
+    "highpass": (20, 20, 2000),   # Hz, low cut
+    "drive": (0.0, 0.0, 1.0),     # saturation
+}
+FX_INT = {"pitch", "fine", "lowpass", "highpass"}
+
+
+def sanitize_fx(raw) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for k, (default, lo, hi) in FX_LIMITS.items():
+        v = _num(raw.get(k), lo, hi, default)
+        out[k] = int(round(v)) if k in FX_INT else round(v, 3)
+    return out
+
+
+def fx_changes(fx: dict) -> dict:
+    """Only the controls that differ from their defaults (keeps prompts small)."""
+    return {k: v for k, v in (fx or {}).items() if k in FX_LIMITS and v != FX_LIMITS[k][0]}
 
 
 def compute_sections(levels: list[float]) -> list[dict]:
@@ -253,6 +281,7 @@ def sanitize_plan(raw, analysis: dict, default_genre: str = "horror_trap") -> di
             "volume": round(_num(lr.get("volume"), 0.05, 1.2, c["volume"]), 3),
             "reason": _text(lr.get("reason"), 280),
             "params": _params(lr.get("params"), iid),
+            "fx": sanitize_fx(lr.get("fx")),
             "regions": regions,
         })
     if not layers:
@@ -346,6 +375,10 @@ def diff_plans(old: dict, new: dict) -> tuple[list[str], list[str]]:
             for k, v in n["params"].items():
                 if o["params"].get(k) != v:
                     changes.append(f"{n['name']} {k}: {o['params'].get(k)} to {v}")
+            for k, v in (n.get("fx") or {}).items():
+                before_v = (o.get("fx") or {}).get(k, FX_LIMITS[k][0])
+                if before_v != v:
+                    changes.append(f"{n['name']} {k}: {before_v} to {v}")
             if o.get("patch") != n.get("patch"):
                 renamed = o.get("patch") and n.get("patch") and o["name"] != n["name"]
                 changes.append(f"Redesigned the sound ({o['name']} is now {n['name']})" if renamed else f"Redesigned the {n['name']} sound")

@@ -6,13 +6,13 @@ Tavily web research adds concrete details about the style the user asks for.
 import json
 import re
 
-from . import genres, llm, research
+from . import genres, llm, references, research
 from .arrange import _brief_wishes, rule_based_plan
 from .genres import GENRES
 from .instruments import CATALOG, catalog_prompt
 from .llm import LLMError
 from .patch import patch_prompt
-from .plan_schema import PlanError, compute_sections, diff_plans, rescale_regions, sanitize_plan
+from .plan_schema import PlanError, compute_sections, diff_plans, fx_changes, rescale_regions, sanitize_plan
 
 _PROMPT = """You are gRave's producer: a versatile, top-tier music producer who makes ANY genre (trap, drill, boom bap,
 lo-fi, R&B, pop, house, afrobeats, reggaeton, cinematic horror...). gRave has a Halloween personality, but the GENRE
@@ -64,6 +64,8 @@ OUTPUT: exactly one JSON object, no markdown:
     {"instrument": "catalog id, or custom (then add kind, role and patch)", "id": "optional stable id", "volume": 0.05-1.2,
      "reason": "the job of this instrument in the track",
      "params": {"param": value},
+     "fx": optional {"pitch": -12..12 semitones, "fine": cents, "pan": -1..1, "reverb": 0..1,
+                     "lowpass": 200..20000 Hz, "highpass": 20..2000 Hz, "drive": 0..1} (omit for defaults),
      "regions": [{"start_bar": 1, "end_bar": 4, "why": "why exactly here", "pattern": {...}}]}
   ]
 }
@@ -79,6 +81,11 @@ CRAFT RULES
 - Use silence. Not every instrument plays everywhere. Vary patterns between verse and hook.
 - Melodic layers answer the vocal in its rests and agree with bar_notes.
 - noise_riser goes in the bar(s) right before a hook; impact on step 0 of a hook's first bar.
+- If REFERENCE PRODUCTION CARDS are provided (artists, songs, producers, styles researched on the web), they are the
+  main creative direction: match their tempo feel, drum patterns, bass, harmony, signature sounds and arrangement,
+  translated into this catalog, and design custom instruments for the signature sounds they list. Recreate the
+  production STYLE only; never reproduce their melodies, lyrics or recordings. In "reply", say which traits you took
+  from each reference.
 - If STYLE RESEARCH is provided, use it for instruments, drum feel and tempo typical of that style, translated into
   this catalog. If the style needs an instrument the catalog lacks, design a custom one.
 """
@@ -191,9 +198,9 @@ def _ask_plan(system: str, user: str, build) -> object:
     raise PlanError(err or "The model did not produce a usable plan.")
 
 
-def _fit(analysis: dict, gid: str, reanalyze) -> dict:
-    """Fold the beat tempo to half/double time when that suits the genre better."""
-    target = genres.fit_tempo(gid, analysis["bpm"])
+def _fit(analysis: dict, gid: str, reanalyze, prefer=None) -> dict:
+    """Fold the beat tempo to half/double time when that suits the genre (or reference) better."""
+    target = genres.fit_tempo(gid, analysis["bpm"], prefer)
     return reanalyze(target) if target != analysis["bpm"] else analysis
 
 
@@ -201,58 +208,79 @@ def _rescaled(obj: dict, old: dict, new: dict) -> dict:
     return rescale_regions(obj, new["bpm"] / old["bpm"]) if new["bpm"] != old["bpm"] else obj
 
 
-def produce(analysis: dict, brief: str, genre: str, reanalyze) -> dict:
-    """Return {analysis, plan, source, model, notice, research}. Falls back to rules if the AI fails.
+def produce(analysis: dict, brief: str, genre: str, reanalyze, explicit_refs: str = "") -> dict:
+    """Return {analysis, plan, source, model, notice, research, references}. Falls back to rules if the AI fails.
 
     `genre` is a genre id or "auto". `reanalyze(bpm)` re-measures the vocal at another tempo.
+    `explicit_refs` is the comma-separated references field (artists, songs, styles).
     """
-    chosen = genre if genres.valid(genre) else (genres.detect(brief) or genres.AUTO)
-    fallback_genre = chosen if chosen != genres.AUTO else genres.guess(analysis)
-    if chosen != genres.AUTO:
-        analysis = _fit(analysis, chosen, reanalyze)
-
     cfg = llm.get_config()
-    if cfg is None:
-        a = _fit(analysis, fallback_genre, reanalyze)
-        return {
-            "analysis": a, "plan": rule_based_plan(a, brief, fallback_genre), "source": "rules",
-            "model": None, "notice": NO_LLM_NOTICE, "research": None,
-        }
+    chosen = genre if genres.valid(genre) else (genres.detect(brief) or genres.AUTO)
+    names = references.find_references(brief, explicit_refs)
+    found = None
+    notices: list[str] = []
 
-    style = GENRES[chosen]["name"] if chosen != genres.AUTO else ""
-    query = f"{style} beat {brief}".strip() if (brief.strip() or style) else ""
-    found = research.research(query) if query else None
-    notices = [found["error"]] if found and found.get("error") else []
+    if cfg is None:  # no AI to summarize new research: only previously saved cards help
+        cards = [c for c in (references.load_cached(n) for n in names[:references.MAX_REFERENCES]) if c]
+    elif names:
+        cards, notices = references.gather(names)
+    elif chosen != genres.AUTO:
+        # No named reference: research the genre itself (saved, so once per genre).
+        cards, notices = references.gather([f"{GENRES[chosen]['name']} beats"])
+    else:
+        cards = []
+        if brief.strip():
+            found = research.research(brief)
+            if found and found.get("error"):
+                notices.append(found["error"])
+
+    prefer = references.bpm_range(cards)
+    fallback_genre = chosen if chosen != genres.AUTO else (references.suggested_genre(cards) or genres.guess(analysis))
+    if chosen != genres.AUTO:
+        analysis = _fit(analysis, chosen, reanalyze, prefer)
+    ref_ids = references.instruments(cards)
+    public_refs = references.public(cards)
+
+    if cfg is None:
+        a = _fit(analysis, fallback_genre, reanalyze, prefer)
+        return {
+            "analysis": a, "plan": rule_based_plan(a, brief, fallback_genre, ref_ids), "source": "rules",
+            "model": None, "notice": NO_LLM_NOTICE, "research": None, "references": public_refs,
+        }
 
     if chosen == genres.AUTO:
         genre_line = (f"GENRE: auto. Pick the best fit. Suggestion from the vocal's tempo and mood: "
                       f"{fallback_genre}.\n{genres.genre_block(fallback_genre, analysis['bpm'])}")
     else:
         genre_line = f"GENRE: {chosen} (chosen by the user, do not change it).\n{genres.genre_block(chosen, analysis['bpm'])}"
+    cards_text = references.card_block(cards)
     user = (
         f"{genre_line}\n\nBRIEF FROM THE USER: {brief.strip() or '(none: let the genre and the vocal guide you)'}"
+        f"{chr(10) * 2 + cards_text if cards_text else ''}"
         f"{_research_block(found)}\n\nTELEMETRY: {_telemetry(analysis)}\n\nReturn the plan JSON."
     )
 
     def build(obj):
         g = chosen if chosen != genres.AUTO else (obj.get("genre") if genres.valid(obj.get("genre")) else fallback_genre)
-        a = _fit(analysis, g, reanalyze)
+        a = _fit(analysis, g, reanalyze, prefer)
         return sanitize_plan({**_rescaled(obj, analysis, a), "genre": g}, a, g), a
 
     gids = {chosen} if chosen != genres.AUTO else {fallback_genre, genres.detect(brief) or fallback_genre}
-    system = system_prompt(_focus(gids, brief), _wants_custom(brief))
+    wants_custom = _wants_custom(brief) or any(c.get("custom_sounds") for c in cards)
+    system = system_prompt(_focus(gids, brief) | set(ref_ids), wants_custom)
     try:
         plan, a = _ask_plan(system, user, build)
         return {
             "analysis": a, "plan": plan, "source": "ai", "model": cfg["model"],
-            "notice": " ".join(notices), "research": _public_research(found),
+            "notice": " ".join(notices), "research": _public_research(found), "references": public_refs,
         }
     except (LLMError, PlanError) as e:
         notices.append(f"The AI planner failed ({e}). I used the rule-based producer instead.")
-        a = _fit(analysis, fallback_genre, reanalyze)
+        a = _fit(analysis, fallback_genre, reanalyze, prefer)
         return {
-            "analysis": a, "plan": rule_based_plan(a, brief, fallback_genre), "source": "rules",
+            "analysis": a, "plan": rule_based_plan(a, brief, fallback_genre, ref_ids), "source": "rules",
             "model": cfg["model"], "notice": " ".join(notices), "research": _public_research(found),
+            "references": public_refs,
         }
 
 
@@ -264,15 +292,23 @@ def revise(analysis: dict, plan: dict, message: str, reanalyze) -> dict:
     """
     current = plan.get("genre") if genres.valid(plan.get("genre")) else "horror_trap"
     old = sanitize_plan(plan, analysis, current)
-    target = genres.detect_switch(message) or current
+    names = references.find_references(message)
+    cards, ref_notices = references.gather(names) if names else ([], [])
+    target = genres.detect_switch(message)
+    if not target and cards and genres.SWITCH_INTENT.search(message):
+        target = references.suggested_genre(cards)  # "make it like Gunna" -> that reference's genre
+    target = target or current
     switching = target != current
+    prefer = references.bpm_range(cards)
 
     query = ""
-    if switching:
-        query = f"{GENRES[target]['name']} beat {message}"
-    elif research.STYLE_HINT.search(message):
-        query = message
+    if not cards:
+        if switching:
+            query = f"{GENRES[target]['name']} beat {message}"
+        elif research.STYLE_HINT.search(message):
+            query = message
     found = research.research(query) if query else None
+    cards_text = references.card_block(cards)
 
     genre_note = genres.genre_block(target, analysis["bpm"])
     if switching:
@@ -281,6 +317,7 @@ def revise(analysis: dict, plan: dict, message: str, reanalyze) -> dict:
     user = (
         f"CURRENT GENRE: {current}\n{genre_note}\n\n"
         f"CURRENT PLAN: {json.dumps(_strip_plan(old), separators=(',', ':'))}"
+        f"{chr(10) * 2 + cards_text if cards_text else ''}"
         f"{_research_block(found)}\n\nTELEMETRY: {_telemetry(analysis)}\n\n"
         f"USER REQUEST: {message.strip()}\n\nReturn the complete updated plan JSON."
     )
@@ -292,16 +329,19 @@ def revise(analysis: dict, plan: dict, message: str, reanalyze) -> dict:
         if isinstance(tempo, (int, float)) and 60 <= tempo <= 200 and abs(tempo - analysis["bpm"]) >= 1:
             a = reanalyze(int(tempo))
         elif g != current:
-            a = _fit(analysis, g, reanalyze)
+            a = _fit(analysis, g, reanalyze, prefer)
         return sanitize_plan({**_rescaled(obj, analysis, a), "genre": g}, a, g), a
 
-    system = system_prompt(_focus({current, target}, message, old), _wants_custom(message, old)) + REVISE_ADDENDUM
+    focus = _focus({current, target}, message, old) | set(references.instruments(cards))
+    wants_custom = _wants_custom(message, old) or any(c.get("custom_sounds") for c in cards)
+    system = system_prompt(focus, wants_custom) + REVISE_ADDENDUM
     new, new_analysis = _ask_plan(system, user, build)
     changes, changed = diff_plans(old, new)
     cfg = llm.get_config()
     return {
         "plan": new, "analysis": new_analysis, "changes": changes, "changed_ids": changed,
         "model": cfg["model"] if cfg else None, "research": _public_research(found),
+        "references": references.public(cards), "notice": " ".join(ref_notices),
     }
 
 
@@ -320,6 +360,9 @@ def _strip_plan(plan: dict) -> dict:
         }
         if l.get("patch"):
             out.update(kind=l["kind"], role=l["role"], patch=l["patch"])
+        fx = fx_changes(l.get("fx"))
+        if fx:
+            out["fx"] = fx
         return out
 
     return {"genre": plan["genre"], "swing": plan["swing"], "layers": [strip(l) for l in plan["layers"]]}

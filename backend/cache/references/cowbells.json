@@ -1,0 +1,56 @@
+{
+  "name": "cowbells",
+  "kind": "style",
+  "summary": "Phonk with pitched 808 cowbells, gritty bass and lo‑fi trap drums",
+  "genre": "trap",
+  "bpm": [
+    90,
+    120
+  ],
+  "swing": 0.15,
+  "mood": "dark, nostalgic, street‑wise",
+  "drums": "heavy punchy kick, distorted snare layered every 2nd hit, mixed‑velocity hi‑hats, crash/reverse cymbal, pitched 808 cowbell pattern",
+  "bass": "long 808 or synth drone, clipped distortion, side‑chained to kick, 2‑3 note loop",
+  "harmony": "simple minor chords or single‑note bass, occasional dark pad or horror_strings for texture",
+  "sound_design": "bitcrushing (Vinyl/Trash), wave‑shaper distortion, soft clipping, low‑pass filtering, subtle reverb on cowbell",
+  "arrangement": "intro → main loop (4‑8 bars) → breakdown with filtered cowbell → drop with crash → outro, all with looping structure",
+  "avoid": "clean high‑end cymbals, bright pop chords, overly complex melodies",
+  "instruments": [
+    "808_sub",
+    "808_distorted",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "horror_strings",
+    "warm_pad"
+  ],
+  "custom_sounds": [
+    "pitch‑shifting 808 cowbell with rapid envelope decay",
+    "overdriven synth drone bass with sidechain ducking",
+    "lo‑fi vinyl crackle applied to whole mix"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "Phonk: History, the 808 Cowbell and How to Make It",
+      "url": "https://mubert.com/blog/phonk-history-cowbell-how-to-make"
+    },
+    {
+      "title": "How to Make a Phonk Beat: BPM, Cowbells, 808s & Drums",
+      "url": "https://beatstorapon.com/blog/how-to-make-a-phonk-beat"
+    },
+    {
+      "title": "What is phonk music? A beginner’s guide and how to produce it – Native Instruments",
+      "url": "https://www.native-instruments.com/blogs/blog/phonk-music"
+    },
+    {
+      "title": "So you want to make Synthwave music... - Reddit",
+      "url": "https://www.reddit.com/r/synthwaveproducers/comments/3j5kes/so_you_want_to_make_synthwave_music"
+    },
+    {
+      "title": "NEW instrument available in BEATSURFING! Phonk Bells is a drum ...",
+      "url": "https://www.facebook.com/Beatsurfing2/videos/new-instrument-phonk-bells/714704379546186"
+    }
+  ],
+  "created": "2026-11-24"
+}

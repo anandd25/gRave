@@ -1,0 +1,57 @@
+{
+  "name": "KENDRICK LAMAR TYPE",
+  "kind": "style",
+  "summary": "Soulful, gritty hip‑hop with heavy drums, melodic bass and vintage keys",
+  "genre": null,
+  "bpm": [
+    108,
+    118
+  ],
+  "swing": 0.25,
+  "mood": "conscious, introspective",
+  "drums": "hard‑hitting 808 kick, snappy trap snare, crisp closed hi‑hat with subtle swing, occasional open hat, shaker, occasional conga rolls",
+  "bass": "melodic 808_sub or synth_bass with glide, locked to kick, mid‑range warm tone",
+  "harmony": "jazz‑inflected piano and Rhodes chords, warm_pad pads, occasional dark_pluck for tension",
+  "sound_design": "vintage sample chops, vocal snippets with tape saturation, vinyl_crackle texture, subtle reverb on keys",
+  "arrangement": "intro sample → 8‑bar build (keys, subtle drums) → full drum drop (kick, snare, hats) → verse (bass, keys) → bridge with vocal chop layer → outro fade",
+  "avoid": "bright supersaw leads, overly aggressive distortion, EDM‑style sidechain pumping",
+  "instruments": [
+    "808_sub",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "shaker",
+    "piano",
+    "rhodes",
+    "warm_pad"
+  ],
+  "custom_sounds": [
+    "gritty vocal chop with analog tape saturation",
+    "layered piano‑Rhodes duo with slight detune",
+    "subtle vinyl crackle ambience"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "Create A Kendrick Lamar-Style Beat: A Step-by-Step Guide",
+      "url": "https://dev-kibana.briz.ua/blog/create-a-kendrick-lamar-style-beat-a-step-by-step-guide-1764797236"
+    },
+    {
+      "title": "Inside Track: Kendrick Lamar | Black Panther 'All The Stars'",
+      "url": "https://www.soundonsound.com/techniques/inside-track-kendrick-lamar-black-panther-all-stars"
+    },
+    {
+      "title": "Inside Track: Kendrick Lamar’s To Pimp A Butterfly",
+      "url": "https://www.soundonsound.com/techniques/inside-track-kendrick-lamars-pimp-butterfly"
+    },
+    {
+      "title": "Kendrick Lamar Type Beats – Conscious Hip Hop Instrumentals",
+      "url": "https://tellingbeatzz.com/kendrick-lamar-type-beats"
+    },
+    {
+      "title": "Alright (Kendrick Lamar) BPM, Key & Harmonic Mix | SFR Beats",
+      "url": "https://sfrbeats.com/tools/bpm/kendrick-lamar/alright"
+    }
+  ],
+  "created": "2026-11-24"
+}

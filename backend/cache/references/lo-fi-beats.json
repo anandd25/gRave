@@ -1,0 +1,56 @@
+{
+  "name": "Lo-fi beats",
+  "kind": "genre",
+  "summary": "Warm, nostalgic beats with relaxed drums and mellow bass",
+  "genre": "lofi",
+  "bpm": [
+    60,
+    90
+  ],
+  "swing": 0.4,
+  "mood": "chill, nostalgic, laid‑back",
+  "drums": "soft kick, dry snare, loose hi‑hats with subtle swing; humanized timing",
+  "bass": "warm filtered 808 or upright bass, round analog synth bass, low‑pass filtered",
+  "harmony": "jazzy chord voicings, simple seventh chords, often using piano or Rhodes with gentle reverb",
+  "sound_design": "tape saturation, bit‑crushing, vinyl crackle, low‑pass filtering, subtle chorus/delay on keys",
+  "arrangement": "intro texture → drum + bass groove → melodic loop → breakdown with ambient samples → fade out; space between elements",
+  "avoid": "hard, aggressive drums, bright high‑end synth leads, overly busy arrangements",
+  "instruments": [
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "808_sub",
+    "piano",
+    "rhodes",
+    "warm_pad"
+  ],
+  "custom_sounds": [
+    "soft, analog‑style synth bass with rounded low end",
+    "detuned vinyl crackle layer that moves with side‑chain to kick",
+    "subtle tape‑hiss ambience with occasional wow/flutter"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "What Is Lo-Fi Music? Lo-Fi Hip-Hop vs Lo-Fi Electro",
+      "url": "https://boppy.me/blog/what-is-lo-fi-music"
+    },
+    {
+      "title": "How to make lofi beats in 2026 [Ableton Project, Sample Pack & Free Starter Pack]",
+      "url": "https://www.youtube.com/watch?v=b7ZzNiDLoZs"
+    },
+    {
+      "title": "How to make lo-fi hip hop beats: a beginner's guide – Native Instruments",
+      "url": "https://www.native-instruments.com/blogs/blog/lo-fi-hip-hop-beats"
+    },
+    {
+      "title": "The Ultimate Guide to LoFi Hip-Hop Production",
+      "url": "https://audioplugin.deals/blog/the-ultimate-guide-to-lofi-hip-hop-production"
+    },
+    {
+      "title": "What is LoFi Music? Everything You Need to Know in 5min - EDMProd",
+      "url": "https://www.edmprod.com/what-is-lofi"
+    }
+  ],
+  "created": "2026-11-24"
+}

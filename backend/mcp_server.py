@@ -12,7 +12,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
-from grave import genres, research
+from grave import genres, references, research
 from grave.analysis import analyze_vocal as _analyze
 from grave.arrange import rule_based_plan
 from grave.fx import curse_vocal as _curse
@@ -107,6 +107,22 @@ def validate_plan(path: str, plan: dict) -> dict:
         return {"ok": True, "plan": sanitize_plan(plan, _analyze(path))}
     except PlanError as e:
         return {"ok": False, "error": str(e)}
+
+
+@mcp.tool()
+def research_reference(name: str, refresh: bool = False) -> dict:
+    """Learn how an artist, song, producer or style is PRODUCED (e.g. "Gunna", "Tame Impala",
+    "Taylor Swift 1989 era", "horror movie trailer"). Searches production-focused sites,
+    condenses the findings into a production card (closest genre id, BPM range, swing, drums,
+    bass, harmony, sound design, arrangement, closest catalog instruments, signature sounds to
+    design) and saves it in backend/cache/references/ so it is researched only once.
+    Recreate the style; never copy melodies, lyrics or recordings.
+
+    Args:
+        name: The reference to research.
+        refresh: Research again even if a saved card exists.
+    """
+    return references.get_card(name, refresh=refresh)
 
 
 @mcp.tool()

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 const SUGGESTIONS = [
+  'Make it sound like Tame Impala',
   'Turn it into an upbeat pop song',
   'Make it 90s boom bap',
   'Remix it as afrobeats',
@@ -50,6 +51,37 @@ export default function ChatPanel({ messages, disabled, thinking, canUndo, onSen
                 <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ecto/90">
                   {m.changes.map((c, j) => <li key={j}>{c}</li>)}
                 </ul>
+              )}
+              {m.references?.length > 0 && (
+                <div className="mt-2 space-y-1 border-t border-spirit/20 pt-1 text-[11px]">
+                  {m.references.map((r) => (
+                    <div key={r.name}>
+                      <p>
+                        <span className="text-spirit">🔍 {r.name}</span>
+                        <span className="text-bone/50">
+                          {r.genre_name && ` · ${r.genre_name}`}
+                          {r.bpm && ` · ${r.bpm[0]}-${r.bpm[1]} BPM`}
+                          {` · ${r.cached ? 'saved research' : 'researched now'}`}
+                          {r.confidence === 'low' && ' · low confidence'}
+                        </span>
+                      </p>
+                      {r.summary && <p className="text-bone/70">{r.summary}</p>}
+                      {r.sources?.length > 0 && (
+                        <p className="text-bone/50">
+                          Sources:{' '}
+                          {r.sources.slice(0, 3).map((s, i) => (
+                            <span key={s.url}>
+                              {i > 0 && ', '}
+                              <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-spirit underline hover:text-ecto">
+                                {s.title.length > 40 ? `${s.title.slice(0, 40)}…` : s.title}
+                              </a>
+                            </span>
+                          ))}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
               {m.sources?.length > 0 && (
                 <div className="mt-2 border-t border-spirit/20 pt-1 text-[11px] text-bone/60">
