@@ -1,0 +1,30 @@
+# Render blueprint for the gRave backend (FastAPI + Librosa + Pedalboard).
+# Render dashboard > New > Blueprint > pick this repo. Secrets are entered in the dashboard,
+# never committed (sync: false). The frontend is deployed separately on Vercel.
+services:
+  - type: web
+    name: grave-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    # --proxy-headers: trust Render's/Vercel's X-Forwarded-* so cookies are marked Secure
+    # and login throttling sees the visitor's address instead of the proxy's.
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"          # well-supported by librosa / numba / pedalboard wheels
+      - key: GRAVE_SESSION_SECRET
+        generateValue: true       # stable login-cookie secret (the disk is wiped on every deploy)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false

@@ -1,8 +1,10 @@
 // Backend client. There is deliberately no offline fallback: the beat must come
 // from the backend (AI planner or its rule-based fallback), never a canned build.
 
-export const BACKEND_HINT =
-  'Cannot reach the backend. In a terminal run: cd backend, then .\\.venv\\Scripts\\python.exe -m uvicorn main:app --port 8000'
+const LOCAL = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname)
+export const BACKEND_HINT = LOCAL
+  ? 'Cannot reach the backend. In a terminal run: cd backend, then .\\.venv\\Scripts\\python.exe -m uvicorn main:app --port 8000'
+  : 'The backend is waking up (free hosting sleeps when idle). Wait about a minute and try again.'
 
 async function request(path, options) {
   let res

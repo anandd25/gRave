@@ -3,7 +3,7 @@ import {
   curse, deletePreset, getGenres, getInstruments, getMe, getPatchSpec, getPresets, getStatus, logout, produce, revise,
   savePreset,
 } from './lib/api'
-import { audioBufferToWav } from './lib/audio'
+import { audioBufferToWav, resampleMono } from './lib/audio'
 import {
   addBlockedReason, addRegion, applyPresetToLayer, arrToPlan, duplicateBlockedReason, duplicateLayer, layerFromPreset,
   moveLayer, planToArr, presetFromLayer, regionsText,
@@ -59,7 +59,8 @@ export default function App() {
   const [cursed, setCursed] = useState(false)
   const [curseStatus, setCurseStatus] = useState('')
 
-  const wavRef = useRef(null) // the clean vocal as WAV, sent to the backend
+  const wavRef = useRef(null) // the clean vocal as full-quality WAV (playback, curse FX)
+  const analysisWavRef = useRef(null) // smaller 22.05 kHz mono copy, uploaded for analysis
   const sigRef = useRef({})
 
   const mix = useMemo(
@@ -165,10 +166,11 @@ export default function App() {
     try {
       const buffer = await engine.loadVocal(blob)
       wavRef.current = audioBufferToWav(buffer)
+      analysisWavRef.current = audioBufferToWav(await resampleMono(buffer))
       setVocalName(name)
       setCursed(false)
       setCurseStatus('')
-      await runProduce(wavRef.current, brief)
+      await runProduce(analysisWavRef.current, brief)
     } catch (e) {
       setError(e.message || 'Could not read that audio. Try a WAV or MP3.')
     } finally {
@@ -177,11 +179,11 @@ export default function App() {
   }
 
   async function handleReproduce() {
-    if (!wavRef.current) return
+    if (!analysisWavRef.current) return
     setError('')
     engine.stop()
     try {
-      await runProduce(wavRef.current, brief)
+      await runProduce(analysisWavRef.current, brief)
     } catch (e) {
       setError(e.message)
     } finally {

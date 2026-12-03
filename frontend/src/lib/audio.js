@@ -41,6 +41,18 @@ export function audioBufferToWav(buffer) {
   return new Blob([out], { type: 'audio/wav' })
 }
 
+// Mono copy at a lower sample rate. The backend analyzes at 22050 Hz anyway, so this
+// halves the upload with no change to the analysis (keeps requests small behind proxies).
+export async function resampleMono(buffer, rate = 22050) {
+  if (buffer.sampleRate <= rate && buffer.numberOfChannels === 1) return buffer
+  const ctx = new OfflineAudioContext(1, Math.ceil(buffer.duration * rate), rate)
+  const src = ctx.createBufferSource()
+  src.buffer = buffer
+  src.connect(ctx.destination)
+  src.start()
+  return ctx.startRendering()
+}
+
 export function formatTime(seconds) {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds % 60)
