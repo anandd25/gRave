@@ -7,13 +7,13 @@ import uuid
 from collections import OrderedDict
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from grave import genres, llm, producer_ai, research
+from grave import auth, db, genres, llm, presets, producer_ai, research
 from grave.analysis import analyze_vocal
 from grave.audio_io import ALLOWED_SUFFIXES
 from grave.instruments import catalog_spec
@@ -77,7 +77,8 @@ def health():
 
 @app.get("/api/status")
 def status():
-    return {"ai": llm.describe(), "research": {"configured": research.configured()}}
+    return {"ai": llm.describe(), "research": {"configured": research.configured()},
+            "library": {"storage": presets.storage_name()}}
 
 
 @app.get("/api/instruments")
@@ -93,6 +94,103 @@ def get_patch_spec():
 @app.get("/api/genres")
 def get_genres():
     return genres.genre_spec()
+
+
+# ---- accounts ----------------------------------------------------------------------
+
+class Credentials(BaseModel):
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=256)
+
+
+def current_user(request: Request) -> dict | None:
+    return auth.read_token(request.cookies.get(auth.COOKIE))
+
+
+def require_user(request: Request) -> dict:
+    user = current_user(request)
+    if not user:
+        raise HTTPException(401, "Log in to use your library.")
+    return user
+
+
+def _start_session(response: Response, request: Request, user: dict) -> dict:
+    response.set_cookie(
+        auth.COOKIE, auth.make_token(user), max_age=auth.SESSION_DAYS * 86400, httponly=True,
+        samesite="lax", secure=request.url.scheme == "https", path="/",
+    )
+    return {"user": {"username": user["username"]}}
+
+
+def _auth_call(fn):
+    try:
+        return fn()
+    except auth.AuthError as e:
+        raise HTTPException(e.status, str(e)) from None
+    except db.StoreError as e:
+        raise HTTPException(e.status, str(e)) from None
+
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    user = current_user(request)
+    return {"user": {"username": user["username"]} if user else None}
+
+
+@app.post("/api/auth/signup")
+def signup(body: Credentials, request: Request, response: Response):
+    user = _auth_call(lambda: auth.signup(body.username, body.password))
+    return _start_session(response, request, user)
+
+
+@app.post("/api/auth/login")
+def login(body: Credentials, request: Request, response: Response):
+    client = request.client.host if request.client else ""
+    user = _auth_call(lambda: auth.login(body.username, body.password, client))
+    return _start_session(response, request, user)
+
+
+@app.post("/api/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(auth.COOKIE, path="/")
+    return {"user": None}
+
+
+# ---- sound library ---------------------------------------------------------------
+
+@app.get("/api/presets")
+def list_presets(request: Request):
+    """Built-in presets for everyone; saved presets for the signed-in account only."""
+    user = current_user(request)
+    error, mine = "", []
+    if user:
+        try:
+            mine = presets.user_presets(user["id"])
+        except presets.PresetError as e:
+            error = str(e)
+    return {
+        "builtin": presets.builtin_presets(), "user": mine, "storage": presets.storage_name(),
+        "signed_in": bool(user), "error": error,
+    }
+
+
+@app.post("/api/presets")
+def save_preset(request: Request, body: dict = Body(...)):
+    user = require_user(request)
+    try:
+        return presets.create_preset(body, user["id"])
+    except presets.PresetError as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+@app.delete("/api/presets/{preset_id}")
+def remove_preset(preset_id: str, request: Request):
+    user = require_user(request)
+    try:
+        presets.delete_preset(preset_id, user["id"])
+    except presets.PresetError as e:
+        raise HTTPException(e.status, str(e)) from e
+    return {"ok": True}
 
 
 @app.post("/api/analyze")

@@ -26,6 +26,49 @@ async function request(path, options) {
   return res
 }
 
+// ---- accounts (session lives in an HttpOnly cookie the browser sends automatically) ----
+const postJson = (path, body) =>
+  request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+
+export async function getMe() {
+  try {
+    return (await (await request('/api/auth/me')).json()).user
+  } catch {
+    return null
+  }
+}
+
+export async function signup(username, password) {
+  return (await (await postJson('/api/auth/signup', { username, password })).json()).user
+}
+
+export async function login(username, password) {
+  return (await (await postJson('/api/auth/login', { username, password })).json()).user
+}
+
+export async function logout() {
+  await postJson('/api/auth/logout')
+}
+
+// ---- sound library ----
+export async function getPresets() {
+  return (await request('/api/presets')).json()
+}
+
+export async function savePreset(preset) {
+  return (
+    await request('/api/presets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(preset),
+    })
+  ).json()
+}
+
+export async function deletePreset(id) {
+  return (await request(`/api/presets/${encodeURIComponent(id)}`, { method: 'DELETE' })).json()
+}
+
 export async function getStatus() {
   try {
     return await (await request('/api/status')).json()

@@ -1,0 +1,57 @@
+{
+  "name": "nle choppa",
+  "kind": "artist",
+  "summary": "Aggressive, bouncy trap beats with heavy 808s and crisp drums",
+  "genre": "trap",
+  "bpm": [
+    140,
+    160
+  ],
+  "swing": 0.15,
+  "mood": "energetic, wild, confrontational",
+  "drums": "tight punchy kick, crisp snare, rapid hi‑hat rolls, occasional clap and rimshot",
+  "bass": "distorted 808 sub with glide, occasional pitch‑bend, layered with synth bass for growl",
+  "harmony": "simple minor triads, dark piano or synth plucks, occasional eerie bells",
+  "sound_design": "heavy side‑chain, distortion on 808s, reverb‑dried snares, occasional vinyl crackle",
+  "arrangement": "intro 4‑bars synth/piano, 8‑bar build, 16‑bar main, hook with extra 808 hits, bridge with reduced drums, outro fade",
+  "avoid": "smooth R&B pads, melodic guitar leads, overly bright synths",
+  "instruments": [
+    "808_distorted",
+    "808_sub",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "hihat_open",
+    "clap",
+    "piano"
+  ],
+  "custom_sounds": [
+    "gliding 808 bass with pitch‑bend slides",
+    "sharp, metallic synth stab on every bar 4",
+    "short, reverberated vocal chop used as filler"
+  ],
+  "confidence": "medium",
+  "sources": [
+    {
+      "title": "How To Make A NLE Choppa Type Beat (EASY!)",
+      "url": "https://www.youtube.com/watch?v=qPAPvRFWCvU"
+    },
+    {
+      "title": "Jumpin (NLE Choppa song)",
+      "url": "https://en.wikipedia.org/wiki/Jumpin_(NLE_Choppa_song)"
+    },
+    {
+      "title": "NLE Choppa",
+      "url": "https://en.wikipedia.org/wiki/NLE_Choppa"
+    },
+    {
+      "title": "NLE Choppa - Top Shotta Lyrics and Tracklist | Genius",
+      "url": "https://genius.com/amp/albums/Nle-choppa/Top-shotta"
+    },
+    {
+      "title": "NLE Choppa Style Loop - Drums with Piano",
+      "url": "https://samplefocus.com/samples/nle-choppa-style-loop-drums-with-piano"
+    }
+  ],
+  "created": "2026-12-04"
+}

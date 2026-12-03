@@ -121,6 +121,24 @@ export function useEngine(mix, reverb) {
     [getCtx, setBuffer],
   )
 
+  // Audition a sound (library preview) without touching the arrangement. One at a time.
+  const previewRef = useRef(null)
+  const preview = useCallback(
+    async (buffer) => {
+      const ctx = getCtx()
+      if (ctx.state === 'suspended') await ctx.resume()
+      try { previewRef.current?.stop() } catch { /* already stopped */ }
+      const src = ctx.createBufferSource()
+      const gain = ctx.createGain()
+      gain.gain.value = 0.8
+      src.buffer = buffer
+      src.connect(gain).connect(ctx.destination)
+      src.start()
+      previewRef.current = src
+    },
+    [getCtx],
+  )
+
   useEffect(
     () => () => {
       cancelAnimationFrame(rafRef.current)
@@ -130,5 +148,5 @@ export function useEngine(mix, reverb) {
     [],
   )
 
-  return { peaks, playing, time, duration, play, stop, loadVocal, setBuffer, removeBuffer }
+  return { peaks, playing, time, duration, play, stop, loadVocal, setBuffer, removeBuffer, preview }
 }

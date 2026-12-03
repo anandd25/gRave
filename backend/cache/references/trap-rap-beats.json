@@ -1,0 +1,57 @@
+{
+  "name": "Trap / Rap beats",
+  "kind": "genre",
+  "summary": "Hard‑hitting, minimalistic beats with booming 808s and rapid hi‑hat rolls",
+  "genre": "trap",
+  "bpm": [
+    130,
+    200
+  ],
+  "swing": 0.0,
+  "mood": "aggressive, energetic",
+  "drums": "TR‑808 kicks, snappy snare/clap, closed hi‑hats 1/8‑16th with rolls, occasional open hat accents",
+  "bass": "tuned 808 sub, long decay, pitch‑glide slides, occasional distortion",
+  "harmony": "simple minor chords, dark pads or piano stabs, occasional supersaw leads",
+  "sound_design": "heavy low‑end compression, side‑chain to kick, saturation on 808, subtle reverb on snares, minimal FX",
+  "arrangement": "intro 4‑8 bars, 8‑bar hook, 16‑bar verses, breakdowns with filtered pads, 8‑bar outro",
+  "avoid": "overly busy percussion, lush orchestral strings, swing timing",
+  "instruments": [
+    "808_sub",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "hihat_open",
+    "clap",
+    "dark_pad",
+    "supersaw"
+  ],
+  "custom_sounds": [
+    "gliding 808 bass slides",
+    "sharp, metallic snare tail",
+    "high‑frequency hi‑hat trill with rapid velocity variation"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "How to make a trap beat – Native Instruments",
+      "url": "https://www.native-instruments.com/blogs/blog/how-to-make-a-trap-beat"
+    },
+    {
+      "title": "7 drum patterns every producer should know – Native Instruments",
+      "url": "https://www.native-instruments.com/blogs/blog/drum-patterns"
+    },
+    {
+      "title": "How To Make Trap Music: 7 Steps To Hard-Hitting Beats",
+      "url": "https://www.edmprod.com/how-to-make-trap-music"
+    },
+    {
+      "title": "Trap music",
+      "url": "https://en.wikipedia.org/wiki/Trap_music"
+    },
+    {
+      "title": "The beginner's guide to: trap | MusicRadar",
+      "url": "https://www.musicradar.com/news/beginners-guide-to-trap"
+    }
+  ],
+  "created": "2026-12-03"
+}

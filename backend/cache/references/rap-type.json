@@ -1,0 +1,57 @@
+{
+  "name": "rap type",
+  "kind": "genre",
+  "summary": "Laid‑back, swing‑heavy hip‑hop with strong low‑end and simple minor loops",
+  "genre": "trap",
+  "bpm": [
+    70,
+    100
+  ],
+  "swing": 0.35,
+  "mood": "groovy, confident",
+  "drums": "punchy kick, snappy snare, shuffled 16th‑note hi‑hats, occasional open hat or clap",
+  "bass": "distorted 808 sub with glide, side‑chained to kick, occasional synth bass hits",
+  "harmony": "minor key loops, simple piano or synth pad chords, sparse melodic stabs",
+  "sound_design": "light reverb on snare, subtle vinyl crackle, mild saturation on 808, occasional riser or impact",
+  "arrangement": "intro → verse → hook → verse → bridge → hook → outro; drop elements for dynamics, keep loops repetitive",
+  "avoid": "overcrowding mid‑range, excessive reverb on drums, using bright synths that mask the low‑end",
+  "instruments": [
+    "808_sub",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "clap",
+    "piano",
+    "dark_pad",
+    "vinyl_crackle"
+  ],
+  "custom_sounds": [
+    "wet, slightly detuned synth string pad",
+    "dry, short vocal chop used as percussive element",
+    "subtle tape‑saturation on the 808"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "Hip-hop production",
+      "url": "https://en.wikipedia.org/wiki/Hip-hop_production"
+    },
+    {
+      "title": "Beat Making: The Complete Guide – MIDI MIGHTY",
+      "url": "https://midimighty.com/pages/beat-making"
+    },
+    {
+      "title": "How to mix beats: essential skills for producers – Native Instruments",
+      "url": "https://www.native-instruments.com/blogs/blog/mixing-beats"
+    },
+    {
+      "title": "10 hip-hop production tips | MusicRadar",
+      "url": "https://www.musicradar.com/tuition/tech/10-hip-hop-production-tips-431654"
+    },
+    {
+      "title": "7 drum patterns every producer should know – Native Instruments",
+      "url": "https://www.native-instruments.com/blogs/blog/drum-patterns"
+    }
+  ],
+  "created": "2026-12-04"
+}

@@ -4,3 +4,8 @@ __pycache__/
 .venv/
 .env
 backend/output/
+# Local accounts and library (password hashes, login signing secret, personal presets)
+backend/cache/session_secret
+backend/cache/users.json
+backend/cache/presets.json
+backend/cache/*.tmp

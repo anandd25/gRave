@@ -10,22 +10,40 @@ const SECTION_STYLE = {
   outro: 'bg-bone/10 text-bone/60',
 }
 
-function LaneHeader({ label, color, mix, selected, onSelect, onMix }) {
+// Small icon buttons for row tools (move, duplicate, add block).
+function RowTools({ label, tools }) {
+  return (
+    <div className="flex shrink-0 gap-0.5" role="group" aria-label={`${label} row tools`}>
+      {tools.map((t) => (
+        <button key={t.icon} type="button" onClick={t.onClick} disabled={!!t.disabled}
+          aria-label={t.label} title={t.disabled || t.label}
+          className="h-5 w-5 rounded border border-spirit/30 text-[10px] leading-none text-bone/70 hover:border-ecto hover:text-ecto disabled:opacity-25 focus-visible:outline-2 focus-visible:outline-ecto">
+          {t.icon}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function LaneHeader({ label, color, mix, selected, onSelect, onMix, tools }) {
   const btn = (active, cls) =>
     `h-6 w-6 rounded border text-[11px] font-bold focus-visible:outline-2 focus-visible:outline-ecto ${
       active ? cls : 'border-spirit/40 text-bone/70 hover:border-spirit'
     }`
   return (
     <div className={`flex w-48 shrink-0 flex-col justify-between gap-2 border-r border-spirit/20 p-2 ${selected ? 'bg-slab' : 'bg-tomb'}`}>
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-pressed={selected}
-        className="flex items-center gap-2 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ecto"
-      >
-        <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
-        <span className="truncate">{label}</span>
-      </button>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-pressed={selected}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ecto"
+        >
+          <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
+          <span className="truncate">{label}</span>
+        </button>
+        {tools && <RowTools label={label} tools={tools} />}
+      </div>
       <div className="flex items-center gap-1.5">
         <button type="button" aria-label={`Mute ${label}`} aria-pressed={mix.mute} onClick={() => onMix({ mute: !mix.mute })} className={btn(mix.mute, 'border-blood bg-blood/30 text-blood')}>M</button>
         <button type="button" aria-label={`Solo ${label}`} aria-pressed={mix.solo} onClick={() => onMix({ solo: !mix.solo })} className={btn(mix.solo, 'border-ecto bg-ecto/20 text-ecto')}>S</button>
@@ -59,6 +77,7 @@ function applyDelta(mode, s0, e0, db, min, max) {
 export default function ArrangementView({
   arr, peaks, timelineSec, vocalMix, onVocalMix, onLayerMix,
   selectedId, onSelect, changedIds, progress, onRegionChange,
+  onMoveLayer, onDuplicateLayer, onAddRegion, onRemoveRegion, duplicateBlocked,
 }) {
   const [drag, setDrag] = useState(null) // live preview while a block is being dragged
   const dragRef = useRef(null)
@@ -118,8 +137,21 @@ export default function ArrangementView({
     setDrag(d)
   }
 
-  // Keyboard: arrows slide the block one bar, Shift+arrows change its length.
+  // Double-click an empty spot in a row to add a block there.
+  function onLaneDoubleClick(e, layer) {
+    if (!onAddRegion || e.target.closest('button')) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const sec = ((e.clientX - rect.left) / rect.width) * timelineSec
+    const bar = Math.floor((sec - off) / barSec)
+    if (bar >= 0 && bar < arr.bars) onAddRegion(layer.id, bar)
+  }
+
+  // Keyboard: arrows slide the block one bar, Shift+arrows change its length, Delete removes it.
   function onBlockKey(e, layer, i) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && onRemoveRegion && layer.regions.length > 1) {
+      e.preventDefault()
+      return onRemoveRegion(layer.id, i)
+    }
     if (!onRegionChange || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
     e.preventDefault()
     const r = layer.regions[i]
@@ -147,7 +179,7 @@ export default function ArrangementView({
       <div className="flex border-b border-spirit/20 bg-tomb">
         <div className="w-48 shrink-0 border-r border-spirit/20 p-2 text-[10px] uppercase tracking-widest text-bone/40">
           {arr.bpm} BPM · {arr.keyLabel}
-          <p className="mt-1 normal-case tracking-normal text-bone/30">Drag blocks to slide, edges to resize</p>
+          <p className="mt-1 normal-case tracking-normal text-bone/30">Drag blocks to slide, edges to resize. Double-click a row to add a block.</p>
         </div>
         <div className="relative h-12 flex-1">
           {Array.from({ length: arr.bars }, (_, i) =>
@@ -182,14 +214,23 @@ export default function ArrangementView({
         </div>
       </div>
 
-      {arr.layers.map((layer) => (
+      {arr.layers.map((layer, li) => (
         <div key={layer.id} className="flex border-b border-spirit/20 last:border-b-0">
           <LaneHeader
             label={layer.name} color={layer.color} mix={layer}
             selected={selectedId === layer.id} onSelect={() => onSelect(layer.id)}
             onMix={(patch) => onLayerMix(layer.id, patch)}
+            tools={onMoveLayer && [
+              { icon: '▲', label: `Move ${layer.name} up`, onClick: () => onMoveLayer(layer.id, -1), disabled: li === 0 && 'Already at the top' },
+              { icon: '▼', label: `Move ${layer.name} down`, onClick: () => onMoveLayer(layer.id, 1),
+                disabled: li === arr.layers.length - 1 && 'Already at the bottom' },
+              { icon: '⧉', label: `Duplicate ${layer.name} below`, onClick: () => onDuplicateLayer(layer.id),
+                disabled: duplicateBlocked?.(layer) },
+              { icon: '+', label: `Add a block to ${layer.name}`, onClick: () => onAddRegion(layer.id, null),
+                disabled: layer.regions.reduce((n, r) => n + r.end - r.start, 0) >= arr.bars && 'This row is full' },
+            ]}
           />
-          <div className="relative h-20 flex-1 bg-crypt/60" data-lane>
+          <div className="relative h-20 flex-1 bg-crypt/60" data-lane onDoubleClick={(e) => onLaneDoubleClick(e, layer)}>
             {grid}
             <div className="absolute inset-y-1 left-0 w-full opacity-60">
               <Waveform peaks={peaks[layer.id]} color={layer.color} progress={progress} label={`${layer.name} waveform`} />
@@ -204,8 +245,8 @@ export default function ArrangementView({
                   onClick={() => onSelect(layer.id)}
                   onPointerDown={(e) => startDrag(e, layer, i, 'move')}
                   onKeyDown={(e) => onBlockKey(e, layer, i)}
-                  title={`${r.why || layer.reason}\nDrag to slide, drag the edges to resize.`}
-                  aria-label={`${layer.name}, ${barRange(r)}. ${r.why || layer.reason}. Arrow keys slide it, Shift plus arrow keys resize it.`}
+                  title={`${r.why || layer.reason}\nDrag to slide, drag the edges to resize, Delete to remove.`}
+                  aria-label={`${layer.name}, ${barRange(r)}. ${r.why || layer.reason}. Arrow keys slide it, Shift plus arrow keys resize it, Delete removes it.`}
                   className={`group absolute inset-y-1 touch-none select-none overflow-hidden rounded border px-2 text-left text-[10px] font-bold leading-4 focus-visible:outline-2 focus-visible:outline-ecto ${
                     live ? 'z-10 cursor-grabbing ring-2 ring-bone' : 'cursor-grab'
                   } ${changedIds.includes(layer.id) && !live ? 'ring-2 ring-ecto' : ''} ${layer.mute ? 'opacity-40' : ''}`}

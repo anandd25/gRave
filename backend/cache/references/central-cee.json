@@ -1,0 +1,56 @@
+{
+  "name": "CENTRAL CEE",
+  "kind": "artist",
+  "summary": "UK drill and melodic rap driven by bouncy sliding 808s, crisp acoustic-feel percussion, and melancholic sample-based melodies.",
+  "genre": "drill",
+  "bpm": [
+    140,
+    146
+  ],
+  "swing": 0.05,
+  "mood": "Confident, gritty, yet melodic and glossy",
+  "drums": "Atypical bouncy UK drill pattern with rapid sliding hi-hats, sharp snares, and crisp acoustic-tinged percussion.",
+  "bass": "Heavy 808s with signature glides and punchy kicks following the low-end groove.",
+  "harmony": "Melancholic and emotive sample-based loops featuring pitched vocal chops, minor keys, and atmospheric strings or keys.",
+  "sound_design": "Clean, polished top-down analog-style mixing with wide stereo image, punchy dynamics, and subtle saturation.",
+  "arrangement": "Dynamic intro with the sample leading in, dropping into heavy verses with sparse beats, and open choruses.",
+  "avoid": "Over-distorted industrial textures, slow tempos, and overly electronic synth leads.",
+  "instruments": [
+    "808_sub",
+    "808_glide",
+    "kick_boom",
+    "snare_trap",
+    "hihat_closed",
+    "hihat_open",
+    "piano",
+    "ghost_choir"
+  ],
+  "custom_sounds": [
+    "Pitched vocal sample chops from R&B or soul records",
+    "Wide stereo percussion loops with subtle swing"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "Inside Track: Central Cee 'Straight Back To It'",
+      "url": "https://www.soundonsound.com/techniques/inside-track-central-cee-straight-back-it?page=2"
+    },
+    {
+      "title": "Inside Track: Central Cee 'Straight Back To It'",
+      "url": "https://www.soundonsound.com/techniques/inside-track-central-cee-straight-back-it"
+    },
+    {
+      "title": "Aasis Beats",
+      "url": "https://en.wikipedia.org/wiki/Aasis_Beats"
+    },
+    {
+      "title": "Can't Rush Greatness",
+      "url": "https://en.wikipedia.org/wiki/Can%27t_Rush_Greatness"
+    },
+    {
+      "title": "The future of scoring: How NYU students are bridging MIDI and ...",
+      "url": "https://splice.com/blog/new-york-university-splice-workshop"
+    }
+  ],
+  "created": "2026-12-04"
+}

@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { curse, getGenres, getInstruments, getPatchSpec, getStatus, produce, revise } from './lib/api'
+import {
+  curse, deletePreset, getGenres, getInstruments, getMe, getPatchSpec, getPresets, getStatus, logout, produce, revise,
+  savePreset,
+} from './lib/api'
 import { audioBufferToWav } from './lib/audio'
-import { arrToPlan, planToArr, regionsText } from './lib/plan'
+import {
+  addBlockedReason, addRegion, applyPresetToLayer, arrToPlan, duplicateBlockedReason, duplicateLayer, layerFromPreset,
+  moveLayer, planToArr, presetFromLayer, regionsText,
+} from './lib/plan'
 import { renderLayer } from './lib/synth'
 import { useEngine } from './hooks/useEngine'
 import Transport from './components/Transport'
@@ -12,6 +18,8 @@ import AnalysisPanel from './components/AnalysisPanel'
 import ChatPanel from './components/ChatPanel'
 import CursePanel from './components/CursePanel'
 import TrickOrTreat from './components/TrickOrTreat'
+import Library from './components/Library'
+import AuthDialog from './components/AuthDialog'
 import { AmbientLayer, GraveyardFooter, Pumpkin, Ghost } from './components/Decor'
 
 const INITIAL_VOCAL_MIX = { volume: 1, mute: false, solo: false, reverb: 0.25 }
@@ -30,6 +38,11 @@ export default function App() {
   const [genres, setGenres] = useState(null)
   const [genre, setGenre] = useState('auto')
   const [refs, setRefs] = useState('')
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const [library, setLibrary] = useState(null)
+  const [libraryLoading, setLibraryLoading] = useState(false)
+  const [user, setUser] = useState(null)
+  const [auth, setAuth] = useState({ open: false, reason: '' })
   const [vocalMix, setVocalMix] = useState(INITIAL_VOCAL_MIX)
   const [vocalName, setVocalName] = useState('')
   const [brief, setBrief] = useState('')
@@ -65,6 +78,7 @@ export default function App() {
     getInstruments().then(setCatalog)
     getPatchSpec().then(setPatchSpec)
     getGenres().then(setGenres)
+    getMe().then(setUser)
   }, [])
 
   // Render only the instruments whose plan changed, then restart playback if it was running.
@@ -215,11 +229,141 @@ export default function App() {
 
   const updateLayer = (id, fn) => setArr((a) => ({ ...a, layers: a.layers.map((l) => (l.id === id ? fn(l) : l)) }))
 
+  // ---- row tools (all undoable) ----
+  const remember = () => setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
+
+  function moveRow(id, delta) {
+    remember()
+    setArr((a) => ({ ...a, layers: moveLayer(a.layers, id, delta) }))
+  }
+
+  function duplicateRow(id) {
+    const layer = arr.layers.find((l) => l.id === id)
+    const blocked = duplicateBlockedReason(arr, layer)
+    if (blocked) return say({ role: 'ai', error: true, text: blocked })
+    const copy = duplicateLayer(layer, arr)
+    remember()
+    setArr((a) => {
+      const i = a.layers.findIndex((l) => l.id === id)
+      return { ...a, layers: [...a.layers.slice(0, i + 1), copy, ...a.layers.slice(i + 1)] }
+    })
+    setSelectedId(copy.id)
+    setChangedIds([copy.id])
+  }
+
+  function addBlock(id, atBar) {
+    const layer = arr.layers.find((l) => l.id === id)
+    const regions = addRegion(layer, arr, atBar)
+    if (!regions) return
+    remember()
+    updateLayer(id, (l) => ({ ...l, regions }))
+    setSelectedId(id)
+    setChangedIds([id])
+  }
+
+  function removeBlock(id, index) {
+    remember()
+    updateLayer(id, (l) => ({ ...l, regions: l.regions.filter((_, i) => i !== index) }))
+    setChangedIds([id])
+  }
+
   // Slide or resize one block on the timeline (undoable). Only that instrument re-renders.
   function updateRegion(id, index, patch) {
     setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
     updateLayer(id, (l) => ({ ...l, regions: l.regions.map((r, i) => (i === index ? { ...r, ...patch } : r)) }))
     setChangedIds([id])
+  }
+
+  // ---- accounts ----
+  const askLogin = (reason = '') => setAuth({ open: true, reason })
+
+  function onSignedIn(u) {
+    setUser(u)
+    setAuth({ open: false, reason: '' })
+    if (libraryOpen || library) loadLibrary() // show this account's presets
+  }
+
+  async function onLogout() {
+    try {
+      await logout()
+    } finally {
+      setUser(null)
+      setLibrary((l) => (l ? { ...l, user: [], signed_in: false } : l))
+    }
+  }
+
+  // ---- sound library ----
+  async function loadLibrary() {
+    setLibraryLoading(true)
+    try {
+      setLibrary(await getPresets())
+    } catch (e) {
+      setLibrary((l) => ({ builtin: l?.builtin ?? [], user: l?.user ?? [], storage: l?.storage, error: e.message }))
+    } finally {
+      setLibraryLoading(false)
+    }
+  }
+
+  function openLibrary() {
+    setLibraryOpen(true)
+    loadLibrary()
+  }
+
+  // Short audition: two bars of the preset in the beat's key and tempo (or 120 BPM, A minor).
+  async function previewPreset(preset) {
+    const info = arr
+      ? { bpm: arr.bpm, key: arr.key, bars: 2, offset: 0, swing: arr.swing }
+      : { bpm: 120, key: { pc: 9, mode: 'minor' }, bars: 2, offset: 0, swing: 0 }
+    const layer = layerFromPreset(preset, { layers: [], bars: 2, key: info.key }, catalog)
+    engine.preview(await renderLayer(layer, info))
+  }
+
+  function addPreset(preset) {
+    if (!arr) return
+    const blocked = addBlockedReason(arr, preset)
+    if (blocked) return say({ role: 'ai', error: true, text: blocked })
+    const layer = layerFromPreset(preset, arr, catalog)
+    setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
+    setArr((a) => ({ ...a, layers: [...a.layers, layer] }))
+    setSelectedId(layer.id)
+    setChangedIds([layer.id])
+    say({ role: 'ai', text: `Added ${layer.name} from the library across the whole song. Drag its block to place it, or edit its pattern in the Inspector.` })
+  }
+
+  function applyPreset(preset) {
+    const layer = arr?.layers.find((l) => l.id === selectedId)
+    if (!layer) return
+    const next = applyPresetToLayer(preset, layer, arr, catalog)
+    setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
+    setArr((a) => ({ ...a, layers: a.layers.map((l) => (l.id === layer.id ? next : l)) }))
+    setSelectedId(next.id)
+    setChangedIds([next.id])
+    say({ role: 'ai', text: `${layer.name} now uses the ${preset.name} sound. Its parts and mix stayed the same.` })
+  }
+
+  async function savePresetFromLayer(layer, name, description) {
+    let saved
+    try {
+      saved = await savePreset(presetFromLayer(layer, name, description))
+    } catch (e) {
+      if (/log in/i.test(e.message)) { // session expired
+        setUser(null)
+        askLogin('Your session ended. Log in again to save.')
+      }
+      throw e
+    }
+    setLibrary((l) => (l ? { ...l, user: [saved, ...(l.user ?? [])], error: '' } : l))
+    return saved
+  }
+
+  async function removePreset(preset) {
+    if (!window.confirm(`Delete "${preset.name}" from your library?`)) return
+    try {
+      await deletePreset(preset.id)
+      setLibrary((l) => ({ ...l, user: l.user.filter((p) => p.id !== preset.id), error: '' }))
+    } catch (e) {
+      setLibrary((l) => ({ ...l, error: e.message }))
+    }
   }
 
   function removeLayer(id) {
@@ -261,6 +405,28 @@ export default function App() {
   return (
     <>
       <AmbientLayer />
+      <Library
+        open={libraryOpen}
+        onOpen={openLibrary}
+        onClose={() => setLibraryOpen(false)}
+        library={library}
+        loading={libraryLoading}
+        arr={arr}
+        selected={arr?.layers.find((l) => l.id === selectedId) ?? null}
+        onPreview={previewPreset}
+        onAdd={addPreset}
+        onApply={applyPreset}
+        onDelete={removePreset}
+        onRefresh={loadLibrary}
+        user={user}
+        onLogin={() => askLogin('Log in to save your own sounds.')}
+      />
+      <AuthDialog
+        open={auth.open}
+        reason={auth.reason}
+        onClose={() => setAuth({ open: false, reason: '' })}
+        onSignedIn={onSignedIn}
+      />
       <div className="relative z-10 mx-auto flex min-h-full max-w-7xl flex-col gap-4 p-4">
         <header className="flex items-end justify-between">
           <div className="flex items-end gap-3">
@@ -272,6 +438,22 @@ export default function App() {
             <Ghost className="bob h-10 w-10" />
           </div>
           <div className="text-right text-xs">
+            <div className="mb-1 flex items-center justify-end gap-2">
+              {user ? (
+                <>
+                  <span className="text-bone/70">👻 {user.username}</span>
+                  <button type="button" onClick={onLogout}
+                    className="rounded border border-spirit/40 px-2 py-0.5 text-bone/70 hover:border-spirit focus-visible:outline-2 focus-visible:outline-ecto">
+                    Log out
+                  </button>
+                </>
+              ) : (
+                <button type="button" onClick={() => askLogin()}
+                  className="rounded border border-spirit px-2 py-0.5 font-bold text-spirit hover:bg-spirit/10 focus-visible:outline-2 focus-visible:outline-ecto">
+                  Log in / Sign up
+                </button>
+              )}
+            </div>
             <p className="text-spirit">Kiroween '26</p>
             <p className={ai?.configured ? 'text-ecto' : 'text-orange-400'} role="status">{aiLabel}</p>
             {ai && <p className={webResearch ? 'text-ecto/80' : 'text-bone/40'}>{webResearch ? 'Web research: on (Tavily)' : 'Web research: off'}</p>}
@@ -302,6 +484,11 @@ export default function App() {
               changedIds={changedIds}
               progress={progress}
               onRegionChange={updateRegion}
+              onMoveLayer={moveRow}
+              onDuplicateLayer={duplicateRow}
+              onAddRegion={addBlock}
+              onRemoveRegion={removeBlock}
+              duplicateBlocked={(layer) => duplicateBlockedReason(arr, layer)}
             />
             <div className="grid gap-4 md:grid-cols-2">
               <Inspector
@@ -313,6 +500,9 @@ export default function App() {
                 onVocalMix={(patch) => setVocalMix((v) => ({ ...v, ...patch }))}
                 onUpdateLayer={updateLayer}
                 onRemoveLayer={removeLayer}
+                onSavePreset={savePresetFromLayer}
+                signedIn={!!user}
+                onLogin={() => askLogin('Log in to save sounds to your library.')}
               />
               <div className="flex flex-col gap-4">
                 <AnalysisPanel analysis={analysis} arr={arr} source={source} model={model} />

@@ -1,0 +1,57 @@
+{
+  "name": "drake",
+  "kind": "artist",
+  "summary": "Sparse, ambient R&B with brooding synths and muffled drums",
+  "genre": "rnb",
+  "bpm": [
+    60,
+    90
+  ],
+  "swing": 0.1,
+  "mood": "introspective, moody, late‑night",
+  "drums": "soft 808_sub kick, muted snare_trap, subtle hihat_closed, occasional clap; low‑pass filtered, reverb‑heavy",
+  "bass": "sub‑fat 808_sub with gentle glide, layered with warm_pad low end, often thickened with saturation",
+  "harmony": "minimalist piano or guitar chords, dark_pad pads, occasional synth_lead melodic hits; minor seventh voicings",
+  "sound_design": "heavy low‑end, ambient reverb, tape‑saturation, SPL Transient Designer on kicks, vinyl_crackle texture",
+  "arrangement": "intro pad → sparse chords → vocal entry → stripped drums → subtle bass swell → bridge with added vocal harmonies → fade‑out",
+  "avoid": "bright, aggressive synth leads or hard‑hitting trap drums",
+  "instruments": [
+    "808_sub",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "piano",
+    "guitar",
+    "warm_pad",
+    "dark_pad"
+  ],
+  "custom_sounds": [
+    "muffled, low‑pass filtered kick with a click point",
+    "brooding, long‑tail synth pad with subtle movement",
+    "soft, lo‑fi vinyl crackle background"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "40 (music producer)",
+      "url": "https://en.wikipedia.org/wiki/40_(music_producer)"
+    },
+    {
+      "title": "Noah '40' Shebib: Recording Drake's 'Headlines'",
+      "url": "https://www.soundonsound.com/techniques/noah-40-shebib-recording-drakes-headlines"
+    },
+    {
+      "title": "What is it that makes Drake's songs have a \"night\" vibe? - Reddit",
+      "url": "https://www.reddit.com/r/makinghiphop/comments/j8tggg/what_is_it_that_makes_drakes_songs_have_a_night"
+    },
+    {
+      "title": "40 ON MASCHINE",
+      "url": "https://www.native-instruments.com/pages/40-on-maschine"
+    },
+    {
+      "title": "Noah '40' Shebib on producing Drake's music. Not EDM but ... - Reddit",
+      "url": "https://www.reddit.com/r/edmproduction/comments/4bkc06/noah_40_shebib_on_producing_drakes_music_not_edm"
+    }
+  ],
+  "created": "2026-12-03"
+}

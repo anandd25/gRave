@@ -14,12 +14,26 @@ TIMEOUT = 120.0
 GROQ_BASE = "https://api.groq.com/openai/v1"
 # Groq retired its free Llama models in Aug 2026. If this 404s, the error lists live models.
 GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
+# Google's rolling alias for the current Flash model. If it is ever rejected, the client
+# asks the API which models this key can use and switches to a Flash model by itself.
+GEMINI_DEFAULT_MODEL = "gemini-flash-latest"
+GEMINI_MAX_ANSWER = 8000
+_gemini_model: str | None = None  # model picked automatically after a 404
 MIN_ANSWER_TOKENS = 2200  # a full plan JSON plus short reasoning
 MAX_ANSWER_TOKENS = 6000
 
 
 class LLMError(RuntimeError):
-    """The model could not be reached or returned an error."""
+    """The model could not be reached or returned an error.
+
+    `transient` is True for overloads, rate limits and network trouble: worth trying
+    another provider. False for problems a fallback would not fix (bad key, bad request).
+    """
+
+    def __init__(self, message: str, transient: bool = False):
+        super().__init__(message)
+        self.transient = transient
 
 
 @functools.lru_cache(maxsize=1)
@@ -58,29 +72,44 @@ def load_dotenv() -> None:
             os.environ.setdefault(key.strip().upper(), value)
 
 
-def get_config() -> dict | None:
-    """Return the active provider config, or None when no model is configured."""
+def get_configs() -> list[dict]:
+    """Every configured provider, in order of preference. The first is the main one;
+    the rest are fallbacks used when the main one is overloaded or rate-limited.
+    GRAVE_LLM_MODEL only applies to the main provider."""
     load_dotenv()
     env = os.environ.get
     model = env("GRAVE_LLM_MODEL")
     base = env("GRAVE_LLM_BASE_URL")
+    if base:  # an explicit OpenAI-compatible server (e.g. local Ollama) is used on its own
+        if not model:
+            return []  # a local server needs an explicit model name
+        return [{"provider": "openai", "key": env("GRAVE_LLM_API_KEY") or "", "model": model, "base": base.rstrip("/")}]
 
+    configs = []
+    gemini_key = env("GEMINI_API_KEY") or env("GEMINI_API") or env("GOOGLE_API_KEY")
+    if gemini_key:
+        configs.append({"provider": "gemini", "key": gemini_key, "model": GEMINI_DEFAULT_MODEL, "base": GEMINI_BASE})
     groq_key = env("GROQ_API_KEY") or env("GROQ_API")
-    if groq_key and not base:
-        return {"provider": "groq", "key": groq_key, "model": model or GROQ_DEFAULT_MODEL, "base": GROQ_BASE}
-    if env("ANTHROPIC_API_KEY") and not base:
-        return {
-            "provider": "anthropic", "key": env("ANTHROPIC_API_KEY"),
-            "model": model or "claude-sonnet-4-5", "base": "https://api.anthropic.com",
-        }
-    if base or env("OPENAI_API_KEY"):
-        if base and not model:
-            return None  # a local server needs an explicit model name
-        return {
-            "provider": "openai", "key": env("GRAVE_LLM_API_KEY") or env("OPENAI_API_KEY") or "",
-            "model": model or "gpt-4o-mini", "base": (base or "https://api.openai.com/v1").rstrip("/"),
-        }
-    return None
+    if groq_key:
+        configs.append({"provider": "groq", "key": groq_key, "model": GROQ_DEFAULT_MODEL, "base": GROQ_BASE})
+    if env("ANTHROPIC_API_KEY"):
+        configs.append({"provider": "anthropic", "key": env("ANTHROPIC_API_KEY"), "model": "claude-sonnet-4-5",
+                        "base": "https://api.anthropic.com"})
+    if env("OPENAI_API_KEY"):
+        configs.append({"provider": "openai", "key": env("OPENAI_API_KEY"), "model": "gpt-4o-mini",
+                        "base": "https://api.openai.com/v1"})
+    if configs and model:
+        configs[0]["model"] = model
+    for c in configs:
+        if c["provider"] == "gemini" and _gemini_model:
+            c["model"] = _gemini_model  # picked automatically after the configured one was rejected
+    return configs
+
+
+def get_config() -> dict | None:
+    """The main provider config, or None when no model is configured."""
+    configs = get_configs()
+    return configs[0] if configs else None
 
 
 def _tpm_limit() -> int:
@@ -115,19 +144,29 @@ def _retry_after(r: httpx.Response) -> float | None:
     except ValueError:
         pass
     m = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", r.text or "")
-    return (int(m.group(1) or 0) * 60 + float(m.group(2))) if m else None
+    if m:
+        return int(m.group(1) or 0) * 60 + float(m.group(2))
+    m = re.search(r'"retryDelay"\s*:\s*"([\d.]+)s"', r.text or "")  # Gemini
+    return float(m.group(1)) if m else None
+
+
+OVERLOAD_CODES = (500, 502, 503, 504)  # provider busy or briefly down
+OVERLOAD_WAITS = (2.0, 5.0)  # seconds between retries when overloaded
 
 
 def _post(url: str, headers: dict, payload: dict) -> httpx.Response:
-    """POST, waiting out short rate limits (429) up to twice instead of failing."""
+    """POST, waiting out short rate limits (429) and brief overloads (5xx) instead of failing."""
     import time
 
     r = httpx.post(url, headers=headers, json=payload, timeout=TIMEOUT, verify=tls())
-    for _ in range(2):
-        if r.status_code != 429:
-            break
-        wait = _retry_after(r)
-        if wait is None or wait > MAX_RATE_WAIT:
+    for attempt in range(2):
+        if r.status_code == 429:
+            wait = _retry_after(r)
+            if wait is None or wait > MAX_RATE_WAIT:
+                break
+        elif r.status_code in OVERLOAD_CODES:
+            wait = OVERLOAD_WAITS[attempt]
+        else:
             break
         time.sleep(wait + 0.5)
         r = httpx.post(url, headers=headers, json=payload, timeout=TIMEOUT, verify=tls())
@@ -152,11 +191,20 @@ def _available_models(cfg: dict) -> list[str]:
         headers = {"Authorization": f"Bearer {cfg['key']}"} if cfg["key"] else {}
         r = httpx.get(f"{cfg['base']}/models", headers=headers, timeout=10.0, verify=tls())
         r.raise_for_status()
-        ids = [m.get("id", "") for m in r.json().get("data", [])]
+        ids = [str(m.get("id", "")).removeprefix("models/") for m in r.json().get("data", [])]
     except (httpx.HTTPError, ValueError):
         return []
-    skip = ("whisper", "orpheus", "guard", "safeguard", "tts", "embed")
-    return [i for i in ids if i and not any(s in i.lower() for s in skip)][:8]
+    skip = ("whisper", "orpheus", "guard", "safeguard", "tts", "embed", "image", "audio", "live", "veo", "imagen", "aqa")
+    return [i for i in ids if i and not any(s in i.lower() for s in skip)][:12]
+
+
+def _pick_gemini_model(cfg: dict) -> str | None:
+    """A live Flash text model for this key, preferring stable over preview/experimental."""
+    live = [m for m in _available_models(cfg) if m.startswith("gemini")]
+    def score(m):
+        return ("flash" in m, "lite" not in m, "preview" not in m and "exp" not in m)
+    live.sort(key=score, reverse=True)
+    return next((m for m in live if m != cfg["model"]), None)
 
 
 def _explain(cfg: dict, e: httpx.HTTPStatusError) -> str:
@@ -172,10 +220,11 @@ def _explain(cfg: dict, e: httpx.HTTPStatusError) -> str:
     if code == 429:
         wait = e.response.headers.get("retry-after")
         hint = f" Try again in about {wait}s." if wait else " Wait a minute and try again."
-        extra = (
-            " You can also set GRAVE_LLM_MODEL=openai/gpt-oss-20b, which is faster and lighter."
-            if cfg["provider"] == "groq" else ""
-        )
+        extra = {
+            "groq": " You can also set GRAVE_LLM_MODEL=openai/gpt-oss-20b, which is faster and lighter.",
+            "gemini": " The Gemini free tier also has a daily request limit; if it persists, try again tomorrow "
+                      "or set GRAVE_LLM_MODEL to a Flash-Lite model.",
+        }.get(cfg["provider"], "")
         return f"{cfg['provider']} rate limit reached.{hint}{extra}"
     if code == 404 or (code == 400 and "model" in body.lower()):
         live = _available_models(cfg)
@@ -184,14 +233,48 @@ def _explain(cfg: dict, e: httpx.HTTPStatusError) -> str:
             f"{cfg['provider']} cannot use model '{cfg['model']}' ({code}). "
             f"Set GRAVE_LLM_MODEL in backend/.env.{options}"
         )
+    if code in OVERLOAD_CODES:
+        return f"{cfg['provider']} is overloaded right now ({code}). Spikes are usually short; try again in a minute."
     return f"{cfg['provider']} returned {code}: {body}"
 
 
+last_used: dict = {}  # provider/model that answered the most recent request
+
+
 def complete(system: str, user: str, max_answer: int | None = None) -> str:
-    """Send one chat request and return the text. `max_answer` caps the reply size (tokens)."""
-    cfg = get_config()
-    if not cfg:
+    """Send one chat request and return the text. `max_answer` caps the reply size (tokens).
+
+    Tries the main provider first; when it is overloaded, rate-limited or unreachable,
+    tries the next configured provider (e.g. Gemini, then Groq).
+    """
+    configs = get_configs()
+    if not configs:
         raise LLMError("No AI model configured. Add a key to backend/.env (see backend/.env.example).")
+    failures = []
+    for i, cfg in enumerate(configs):
+        try:
+            text = _complete_with(cfg, system, user, max_answer)
+            last_used.clear()
+            last_used.update(provider=cfg["provider"], model=cfg["model"], fallback=i > 0,
+                             skipped=[f[0] for f in failures])
+            return text
+        except LLMError as e:
+            if not e.transient:
+                raise
+            failures.append((cfg["provider"], str(e)))
+    if len(failures) == 1:
+        raise LLMError(failures[0][1], transient=True)
+    raise LLMError("All AI providers are busy right now: " + " | ".join(m for _, m in failures), transient=True)
+
+
+def _gemini_alternatives(cfg: dict) -> list[str]:
+    """Other live Gemini text models to try when the current one is overloaded."""
+    live = [m for m in _available_models(cfg) if m.startswith("gemini") and m != cfg["model"]]
+    live.sort(key=lambda m: ("flash" in m, "preview" not in m and "exp" not in m), reverse=True)
+    return live[:1]  # each try waits ~8 s when overloaded; after one alternative, move on to the next provider
+
+
+def _complete_with(cfg: dict, system: str, user: str, max_answer: int | None) -> str:
     try:
         if cfg["provider"] == "anthropic":
             r = httpx.post(
@@ -220,10 +303,32 @@ def complete(system: str, user: str, max_answer: int | None = None) -> str:
             payload["response_format"] = {"type": "json_object"}
             if "gpt-oss" in cfg["model"]:
                 payload["reasoning_effort"] = "low"
+        elif cfg["provider"] == "gemini":
+            # Gemini's OpenAI-compatible endpoint: JSON mode, short "thinking" for speed,
+            # and a roomy answer limit (thinking tokens count toward it).
+            payload["max_tokens"] = max(max_answer, 3000) if max_answer else GEMINI_MAX_ANSWER
+            payload["response_format"] = {"type": "json_object"}
+            payload["reasoning_effort"] = "low"
         elif max_answer:
             payload["max_tokens"] = max_answer
         url = f"{cfg['base']}/chat/completions"
         r = _post(url, headers, payload)
+        if r.status_code == 404 and cfg["provider"] == "gemini":
+            # The model name is retired or unknown: switch to a live Flash model and remember it.
+            global _gemini_model
+            replacement = _pick_gemini_model(cfg)
+            if replacement:
+                _gemini_model = cfg["model"] = payload["model"] = replacement
+                r = _post(url, headers, payload)
+        if r.status_code in OVERLOAD_CODES and cfg["provider"] == "gemini":
+            # Still overloaded after retries: another Gemini model often has capacity.
+            # Only for this request; the configured model is kept for next time.
+            for alt in _gemini_alternatives(cfg):
+                payload["model"] = alt
+                r = _post(url, headers, payload)
+                if r.status_code not in OVERLOAD_CODES:
+                    cfg["model"] = alt
+                    break
         if r.status_code == 413 and "max_completion_tokens" in payload:
             # Our estimate was off: use Groq's own numbers and retry once.
             limit, requested = _tpm_numbers(r.text)
@@ -238,15 +343,19 @@ def complete(system: str, user: str, max_answer: int | None = None) -> str:
                 payload.pop(optional, None)
             r = _post(url, headers, payload)
         r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"] or ""
+        data = r.json()
+        if isinstance(data, list):  # some Gemini errors arrive as a one-item list
+            data = data[0] if data else {}
+        return data["choices"][0]["message"]["content"] or ""
     except httpx.HTTPStatusError as e:
-        raise LLMError(_explain(cfg, e)) from None
+        code = e.response.status_code
+        raise LLMError(_explain(cfg, e), transient=code == 429 or code in OVERLOAD_CODES) from None
     except httpx.HTTPError as e:
         if "CERTIFICATE_VERIFY_FAILED" in str(e):
             raise LLMError(
                 "Your antivirus or network is inspecting HTTPS and Python does not trust its certificate. "
                 "Fix: in backend/, run  .\\.venv\\Scripts\\python.exe -m pip install truststore  then restart the backend."
             ) from None
-        raise LLMError(f"Could not reach the AI model ({type(e).__name__}).") from None
+        raise LLMError(f"Could not reach {cfg['provider']} ({type(e).__name__}).", transient=True) from None
     except (KeyError, IndexError, ValueError):
         raise LLMError("The AI model sent a response I could not read.") from None

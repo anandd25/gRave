@@ -198,6 +198,18 @@ def _ask_plan(system: str, user: str, build) -> object:
     raise PlanError(err or "The model did not produce a usable plan.")
 
 
+def _answered_by(cfg: dict | None) -> tuple[str | None, str]:
+    """Model that actually answered, and a note when a fallback provider stepped in."""
+    used = llm.last_used
+    if not used:
+        return (cfg["model"] if cfg else None), ""
+    note = ""
+    if used.get("fallback"):
+        note = (f"{', '.join(used['skipped'])} was busy, so {used['provider']} ({used['model']}) "
+                "produced this one.")
+    return used["model"], note
+
+
 def _fit(analysis: dict, gid: str, reanalyze, prefer=None) -> dict:
     """Fold the beat tempo to half/double time when that suits the genre (or reference) better."""
     target = genres.fit_tempo(gid, analysis["bpm"], prefer)
@@ -270,8 +282,11 @@ def produce(analysis: dict, brief: str, genre: str, reanalyze, explicit_refs: st
     system = system_prompt(_focus(gids, brief) | set(ref_ids), wants_custom)
     try:
         plan, a = _ask_plan(system, user, build)
+        model, fallback_note = _answered_by(cfg)
+        if fallback_note:
+            notices.append(fallback_note)
         return {
-            "analysis": a, "plan": plan, "source": "ai", "model": cfg["model"],
+            "analysis": a, "plan": plan, "source": "ai", "model": model,
             "notice": " ".join(notices), "research": _public_research(found), "references": public_refs,
         }
     except (LLMError, PlanError) as e:
@@ -337,10 +352,12 @@ def revise(analysis: dict, plan: dict, message: str, reanalyze) -> dict:
     system = system_prompt(focus, wants_custom) + REVISE_ADDENDUM
     new, new_analysis = _ask_plan(system, user, build)
     changes, changed = diff_plans(old, new)
-    cfg = llm.get_config()
+    model, fallback_note = _answered_by(llm.get_config())
+    if fallback_note:
+        ref_notices.append(fallback_note)
     return {
         "plan": new, "analysis": new_analysis, "changes": changes, "changed_ids": changed,
-        "model": cfg["model"] if cfg else None, "research": _public_research(found),
+        "model": model, "research": _public_research(found),
         "references": references.public(cards), "notice": " ".join(ref_notices),
     }
 

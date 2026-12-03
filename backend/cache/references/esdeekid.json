@@ -1,0 +1,56 @@
+{
+  "name": "ESDEEKID",
+  "kind": "producer",
+  "summary": "Synth‑driven, high‑energy trap with distorted 808s, glitchy textures, and minimal melodic elements.",
+  "genre": "trap",
+  "bpm": [
+    140,
+    190
+  ],
+  "swing": 0.12,
+  "mood": "aggressive, gritty, futuristic",
+  "drums": "sharp hi‑hats, crisp snare, stomping distorted 808 kicks, occasional glitch percussive hits",
+  "bass": "distorted 808, clipped low‑end, heavy side‑chain to synths",
+  "harmony": "single minor‑key synth line or chord pad, often bit‑crushed, sustained with reverb",
+  "sound_design": "high‑end boost, clipping, distortion on drums/synths, laser/glitch effects, bit‑crush, subtle vinyl crackle for texture",
+  "arrangement": "intro synth pad, drop with bass and drums, space cuts between sections, occasional accent hits, outro fade‑out",
+  "avoid": "clean acoustic drums, overly busy chord progressions, bright pop synths",
+  "instruments": [
+    "808_distorted",
+    "kick_punch",
+    "snare_trap",
+    "hihat_closed",
+    "hihat_open",
+    "synth_lead",
+    "dark_pad"
+  ],
+  "custom_sounds": [
+    "laser‑like glitch stabs",
+    "bit‑crushed synth chord with octave shift",
+    "stomping, heavily distorted 808 sub"
+  ],
+  "confidence": "high",
+  "sources": [
+    {
+      "title": "How to make a EsDeeKid type beat",
+      "url": "https://www.youtube.com/watch?v=RgeTOvhNB0E"
+    },
+    {
+      "title": "Why EsDeeKid's Beats Are So Addicting.",
+      "url": "https://www.youtube.com/watch?v=v1ssCBVfDB4"
+    },
+    {
+      "title": "Why EsDeeKid Is Blowing Up (And How To Make Beats Like Him in FL Studio)",
+      "url": "https://www.youtube.com/watch?v=ideQQqwFqw8"
+    },
+    {
+      "title": "How \"4 Raws\" by Esdeekid Was Made in FL Studio | Ayoub Ait Taleb",
+      "url": "https://www.facebook.com/ayoub.ait.taleb.2025/videos/how-4-raws-by-esdeekid-was-made-flstudio-producer-beatmaker-esdeekid-trap/1787824563352404"
+    },
+    {
+      "title": "How to Produce EsDeeKid Style Beats: 5-Step UK Underground Guide",
+      "url": "https://www.tiktok.com/@king80industries/video/7592310362322570510"
+    }
+  ],
+  "created": "2026-12-04"
+}

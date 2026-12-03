@@ -282,7 +282,68 @@ function SoundControls({ layer, onFx }) {
   )
 }
 
-function LayerInspector({ arr, layer, spec, patchSpec, onUpdateLayer, onRemoveLayer }) {
+// Save the selected instrument's current sound as a reusable library preset.
+function SaveToLibrary({ layer, onSave, signedIn, onLogin }) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [status, setStatus] = useState({ busy: false, msg: '', error: false })
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!name.trim()) return
+    setStatus({ busy: true, msg: '', error: false })
+    try {
+      await onSave(layer, name.trim(), description.trim())
+      setStatus({ busy: false, msg: `Saved "${name.trim()}" to your library.`, error: false })
+      setOpen(false)
+      setName('')
+      setDescription('')
+    } catch (err) {
+      setStatus({ busy: false, msg: err.message, error: true })
+    }
+  }
+
+  return (
+    <div className="mt-3">
+      {open ? (
+        <form onSubmit={submit} className="space-y-2 rounded border border-ecto/30 p-2">
+          <label htmlFor={`${layer.id}-preset-name`} className="block text-xs text-bone/70">Preset name</label>
+          <input id={`${layer.id}-preset-name`} value={name} maxLength={40} required autoFocus
+            onChange={(e) => setName(e.target.value)} placeholder={`My ${layer.name}`}
+            className="w-full rounded border border-spirit/40 bg-crypt px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ecto" />
+          <label htmlFor={`${layer.id}-preset-desc`} className="block text-xs text-bone/70">Description (optional)</label>
+          <input id={`${layer.id}-preset-desc`} value={description} maxLength={200}
+            onChange={(e) => setDescription(e.target.value)} placeholder="e.g. dark detuned keys for verses"
+            className="w-full rounded border border-spirit/40 bg-crypt px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ecto" />
+          <div className="flex gap-2">
+            <button type="submit" disabled={status.busy || !name.trim()}
+              className="flex-1 rounded border border-ecto px-2 py-1 text-xs font-bold text-ecto hover:bg-ecto/10 disabled:opacity-40">
+              {status.busy ? 'Saving…' : 'Save'}
+            </button>
+            <button type="button" onClick={() => setOpen(false)}
+              className="rounded border border-spirit/40 px-2 py-1 text-xs text-bone/70">Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <button type="button"
+          onClick={() => {
+            if (!signedIn) return onLogin()
+            setOpen(true)
+            setStatus({ busy: false, msg: '', error: false })
+          }}
+          className="w-full rounded border border-ecto/60 px-3 py-1.5 text-xs font-bold text-ecto hover:bg-ecto/10 focus-visible:outline-2 focus-visible:outline-ecto">
+          ★ Save sound to library{!signedIn && ' (log in)'}
+        </button>
+      )}
+      {status.msg && (
+        <p className={`mt-1 text-[11px] ${status.error ? 'text-blood' : 'text-ecto'}`} role="status">{status.msg}</p>
+      )}
+    </div>
+  )
+}
+
+function LayerInspector({ arr, layer, spec, patchSpec, onUpdateLayer, onRemoveLayer, onSavePreset, signedIn, onLogin }) {
   const [ri, setRi] = useState(0)
   const idx = Math.min(ri, layer.regions.length - 1)
   const region = layer.regions[idx]
@@ -360,6 +421,8 @@ function LayerInspector({ arr, layer, spec, patchSpec, onUpdateLayer, onRemoveLa
         )}
       </div>
 
+      {onSavePreset && <SaveToLibrary layer={layer} onSave={onSavePreset} signedIn={signedIn} onLogin={onLogin} />}
+
       <button type="button" onClick={() => onRemoveLayer(layer.id)}
         className="mt-4 w-full rounded border border-blood px-3 py-2 text-sm font-bold text-blood hover:bg-blood/10 focus-visible:outline-2 focus-visible:outline-ecto">
         Remove {layer.name}
@@ -368,7 +431,10 @@ function LayerInspector({ arr, layer, spec, patchSpec, onUpdateLayer, onRemoveLa
   )
 }
 
-export default function Inspector({ arr, catalog, patchSpec, selectedId, vocalMix, onVocalMix, onUpdateLayer, onRemoveLayer }) {
+export default function Inspector({
+  arr, catalog, patchSpec, selectedId, vocalMix, onVocalMix, onUpdateLayer, onRemoveLayer, onSavePreset,
+  signedIn, onLogin,
+}) {
   const layer = arr?.layers.find((l) => l.id === selectedId)
 
   if (selectedId === 'vocal') {
@@ -392,6 +458,7 @@ export default function Inspector({ arr, catalog, patchSpec, selectedId, vocalMi
   }
   return (
     <LayerInspector key={layer.id} arr={arr} layer={layer} spec={catalog?.[layer.instrument]} patchSpec={patchSpec}
-      onUpdateLayer={onUpdateLayer} onRemoveLayer={onRemoveLayer} />
+      onUpdateLayer={onUpdateLayer} onRemoveLayer={onRemoveLayer} onSavePreset={onSavePreset}
+      signedIn={signedIn} onLogin={onLogin} />
   )
 }
