@@ -205,13 +205,21 @@ export default function App() {
     try {
       const res = await revise(sessionId, { ...arrToPlan(arr), bpm: arr.bpm }, text, setJobStage)
         .finally(() => setJobStage(''))
-      setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
-      setArr(planToArr(res.plan, res.analysis, arr))
-      setAnalysis(res.analysis)
+      const changed = res.changes.length > 0
+      if (changed) {
+        setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
+        setArr(planToArr(res.plan, res.analysis, arr))
+        setAnalysis(res.analysis)
+      }
       setChangedIds(res.changed_ids)
+      // The list below the message is computed from the real beat, so it is the source of truth.
       say({
         role: 'ai',
-        text: res.plan.reply || (res.changes.length ? 'Done.' : 'I left the arrangement as it was.'),
+        error: !changed && !res.question,
+        text: changed || res.question
+          ? (res.plan.reply || 'Done.')
+          : (res.plan.reply || "I couldn't apply that change. The beat is unchanged."),
+        changesTitle: changed ? 'What actually changed:' : '',
         changes: res.changes,
         sources: res.research?.sources,
         references: res.references,

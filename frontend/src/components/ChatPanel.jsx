@@ -47,6 +47,9 @@ export default function ChatPanel({ messages, disabled, thinking, canUndo, onSen
               m.role === 'user' ? 'bg-spirit/25 text-bone' : m.error ? 'bg-blood/20 text-blood' : 'bg-slab text-bone/90'
             }`}>
               {m.text && <p>{m.text}</p>}
+              {m.changesTitle && m.changes?.length > 0 && (
+                <p className="mt-2 text-[10px] uppercase tracking-widest text-bone/50">{m.changesTitle}</p>
+              )}
               {m.changes?.length > 0 && (
                 <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ecto/90">
                   {m.changes.map((c, j) => <li key={j}>{c}</li>)}

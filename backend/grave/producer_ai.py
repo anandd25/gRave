@@ -133,8 +133,9 @@ in the same JSON format (not a diff), including "genre" and "swing". Keep the "i
 everything the user did not mention unchanged. You may add instruments from the catalog, remove them, or swap one for
 another (e.g. "swap the piano for a music box" = remove piano, add music_box in the same regions). To change how a
 CUSTOM instrument sounds ("make the bell rustier", "darker", "more echo"), edit its patch and keep its id. When the
-genre changes, rebuild the palette, drum patterns, chords and swing for the new genre. In "reply", explain what you
-changed and why. The vocal is never time-stretched: only set tempo_bpm when the user asks for a tempo, and prefer half
+genre changes, rebuild the palette, drum patterns, chords and swing for the new genre. Every change you mention in
+"reply" MUST actually appear in "layers" (the server checks the layers, not the reply). Use only catalog ids, the
+params each instrument lists, and bars 1..bars. In "reply", explain what you changed and why. The vocal is never time-stretched: only set tempo_bpm when the user asks for a tempo, and prefer half
 or double the current bpm so the beat stays in sync with the voice. Keep bar numbers as in the current plan; the
 server rescales them.
 """
@@ -186,16 +187,63 @@ def _ask_plan(system: str, user: str, build) -> object:
     `build(obj)` turns the parsed JSON into the final result and raises PlanError
     when the plan is not acceptable.
     """
-    err = None
+    last: PlanError | None = None
     for _ in range(2):
-        prompt = user if err is None else (
-            f"{user}\n\nYour previous answer was rejected: {err}\nReturn corrected JSON only."
+        prompt = user if last is None else (
+            f"{user}\n\nYour previous answer was rejected: {last}\nReturn corrected JSON only."
         )
         try:
             return build(extract_json(llm.complete(system, prompt)))
         except PlanError as e:
-            err = str(e)
-    raise PlanError(err or "The model did not produce a usable plan.")
+            last = e
+    raise last or PlanError("The model did not produce a usable plan.")
+
+
+class NoChange(PlanError):
+    """The model described changes but returned the same plan."""
+
+
+# Messages that only ask something ("why the piano?", "what key is this?") may leave the beat unchanged.
+QUESTION = re.compile(
+    r"^\s*(why|what|which|how|who|when|where|explain|describe|tell me|is |are |does |do |can you explain)\b|\?\s*$",
+    re.IGNORECASE,
+)
+EDIT_VERB = re.compile(
+    r"\b(add|remove|delete|drop|swap|replace|change|make|turn|set|move|put|mute|louder|quieter|softer|"
+    r"increase|decrease|more|less|faster|slower|higher|lower|design|invent|use)\b",
+    re.IGNORECASE,
+)
+
+
+def is_question(message: str) -> bool:
+    return bool(QUESTION.search(message)) and not EDIT_VERB.search(message)
+
+
+def lost_edits(raw: dict, new: dict) -> list[str]:
+    """Things the model wrote that the server had to drop, so the chat can say so."""
+    lost = []
+    kept_ids = {l["id"] for l in new["layers"]}
+    kept_by_id = {l["id"]: l for l in new["layers"]}
+    raw_layers = [l for l in raw.get("layers", []) if isinstance(l, dict)] if isinstance(raw.get("layers"), list) else []
+    for lr in raw_layers:
+        inst = lr.get("instrument") or lr.get("id")
+        lid = lr.get("id") or inst
+        if inst == "custom" or isinstance(lr.get("patch"), dict):
+            if not any(l.get("patch") and l["name"] == (lr.get("patch") or {}).get("name") for l in new["layers"]) \
+                    and lid not in kept_ids:
+                lost.append(f"a custom sound ({(lr.get('patch') or {}).get('name', 'unnamed')}): limit of 3 custom sounds or no valid bars")
+            continue
+        if isinstance(inst, str) and inst not in CATALOG and not any(l["instrument"] == inst for l in new["layers"]):
+            lost.append(f"'{inst[:30]}': not an instrument gRave has")
+            continue
+        layer = kept_by_id.get(lid)
+        if layer and isinstance(lr.get("params"), dict):
+            unknown = [k for k in lr["params"] if k not in layer["params"]]
+            if unknown:
+                lost.append(f"{layer['name']} setting(s) {', '.join(unknown[:3])}: that instrument has no such setting")
+    if len(raw_layers) > len(new["layers"]) and not lost:
+        lost.append(f"{len(raw_layers) - len(new['layers'])} instrument(s): a beat holds at most 9, each needs valid bars")
+    return lost[:4]
 
 
 def _answered_by(cfg: dict | None) -> tuple[str | None, str]:
@@ -338,6 +386,8 @@ def revise(analysis: dict, plan: dict, message: str, reanalyze) -> dict:
         f"USER REQUEST: {message.strip()}\n\nReturn the complete updated plan JSON."
     )
 
+    question = is_question(message)
+
     def build(obj):
         g = target if switching else (obj.get("genre") if genres.valid(obj.get("genre")) else current)
         a = analysis
@@ -346,19 +396,38 @@ def revise(analysis: dict, plan: dict, message: str, reanalyze) -> dict:
             a = reanalyze(int(tempo))
         elif g != current:
             a = _fit(analysis, g, reanalyze, prefer)
-        return sanitize_plan({**_rescaled(obj, analysis, a), "genre": g}, a, g), a
+        new = sanitize_plan({**_rescaled(obj, analysis, a), "genre": g}, a, g)
+        lost = lost_edits(obj, new)
+        changes, changed = diff_plans(old, new)
+        if not changes and not question:
+            # The model talked about changes but returned the same beat: make it try again.
+            why = f" These were dropped: {'; '.join(lost)}." if lost else ""
+            raise NoChange(
+                "Your layers are identical to CURRENT PLAN, so nothing the user asked for was applied." + why +
+                " Edit the layers themselves (instrument, regions, pattern, params, fx, volume) to do what the user asked."
+            )
+        return new, a, changes, changed, lost
 
     focus = _focus({current, target}, message, old) | set(references.instruments(cards))
     wants_custom = _wants_custom(message, old) or any(c.get("custom_sounds") for c in cards)
     system = system_prompt(focus, wants_custom) + REVISE_ADDENDUM
     progress.report("The producer is making your changes")
-    new, new_analysis = _ask_plan(system, user, build)
-    changes, changed = diff_plans(old, new)
+    try:
+        new, new_analysis, changes, changed, lost = _ask_plan(system, user, build)
+        applied = bool(changes)
+    except NoChange:
+        # Two tries and still nothing changed: say so honestly instead of echoing the model's claims.
+        new, new_analysis, changes, changed, lost, applied = old, analysis, [], [], [], False
+        new = {**old, "reply": "I couldn't apply that change. The beat is unchanged. Try rephrasing it more "
+                               "specifically, e.g. name the instrument and the bars."}
     model, fallback_note = _answered_by(llm.get_config())
     if fallback_note:
         ref_notices.append(fallback_note)
+    if lost:
+        ref_notices.append("Couldn't apply: " + "; ".join(lost) + ".")
     return {
         "plan": new, "analysis": new_analysis, "changes": changes, "changed_ids": changed,
+        "applied": applied, "question": question,
         "model": model, "research": _public_research(found),
         "references": references.public(cards), "notice": " ".join(ref_notices),
     }
