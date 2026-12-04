@@ -5,6 +5,8 @@ numbers it also describes *where* the vocal is: loudness per bar, which 16th
 steps the syllables land on, and the dominant sung note per bar.
 """
 import math
+import threading
+from collections import OrderedDict
 
 import numpy as np
 
@@ -98,22 +100,78 @@ def _bar_notes(chroma, rms, frame_sec, bpm, bars, offset, key_pc) -> list:
     return out
 
 
+# The expensive part (decoding + spectral features) depends only on the audio, not on the
+# tempo, so it is computed once per file and reused when the tempo is folded to half/double.
+_FEATURES: "OrderedDict[tuple, dict]" = OrderedDict()
+_FEATURES_MAX = 8
+_features_lock = threading.Lock()
+
+
+def _features(p) -> dict:
+    import librosa
+
+    stat = p.stat()
+    key = (str(p), stat.st_mtime_ns, stat.st_size)
+    with _features_lock:
+        if key in _FEATURES:
+            _FEATURES.move_to_end(key)
+            return _FEATURES[key]
+
+    y, sr = librosa.load(str(p), sr=ANALYSIS_SR, mono=True, duration=MAX_SECONDS)
+    if y.size < sr // 2:
+        raise ValueError("Audio is too short to analyze (need at least half a second).")
+    onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP)
+    tempo, beat_frames = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr, hop_length=HOP)
+    # One STFT shared by chroma and brightness. chroma_stft is many times faster than
+    # chroma_cqt and plenty for key and dominant-note detection on a vocal.
+    S = np.abs(librosa.stft(y, hop_length=HOP)) ** 2
+    feats = {
+        "sr": sr,
+        "duration": float(librosa.get_duration(y=y, sr=sr)),
+        "rms": librosa.feature.rms(y=y, hop_length=HOP)[0],
+        "onset_env": onset_env,
+        "tempo": float(np.atleast_1d(tempo)[0]),
+        "beat_frames": beat_frames,
+        "chroma": librosa.feature.chroma_stft(S=S, sr=sr, hop_length=HOP),
+        "centroid": librosa.feature.spectral_centroid(S=np.sqrt(S), sr=sr, hop_length=HOP)[0],
+        "onset_times": librosa.onset.onset_detect(onset_envelope=onset_env, sr=sr, hop_length=HOP, units="time"),
+    }
+    with _features_lock:
+        _FEATURES[key] = feats
+        while len(_FEATURES) > _FEATURES_MAX:
+            _FEATURES.popitem(last=False)
+    return feats
+
+
+def warm_up() -> None:
+    """Analyze a short synthetic tone once, so librosa/numba compile at server start
+    instead of during the first user's request (5 s locally, much longer on small cloud CPUs)."""
+    import tempfile
+    from pathlib import Path
+
+    import soundfile as sf
+
+    t = np.arange(4 * ANALYSIS_SR) / ANALYSIS_SR
+    y = (0.3 * np.sin(2 * np.pi * 220 * t) * ((t % 0.5) < 0.3)).astype(np.float32)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "warmup.wav"
+        sf.write(path, y, ANALYSIS_SR)
+        analyze_vocal(str(path))
+    with _features_lock:
+        _FEATURES.clear()
+
+
 def analyze_vocal(path: str, bpm_override: float | None = None) -> dict:
     """Extract musical telemetry from a vocal take."""
     import librosa
 
     p = check_audio_path(path)
-    y, sr = librosa.load(str(p), sr=ANALYSIS_SR, mono=True, duration=MAX_SECONDS)
-    if y.size < sr // 2:
-        raise ValueError("Audio is too short to analyze (need at least half a second).")
-
-    duration = float(librosa.get_duration(y=y, sr=sr))
-    rms = librosa.feature.rms(y=y, hop_length=HOP)[0]
+    f = _features(p)
+    sr, duration, rms, onset_env = f["sr"], f["duration"], f["rms"], f["onset_env"]
+    beat_frames, chroma, centroid = f["beat_frames"], f["chroma"], f["centroid"]
     frame_sec = HOP / sr
 
-    onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP)
-    tempo, beat_frames = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr, hop_length=HOP)
-    bpm = float(np.atleast_1d(tempo)[0])
+    bpm = f["tempo"]
     bpm_fallback = not np.isfinite(bpm) or bpm <= 0
     if bpm_fallback:
         bpm = 140.0
@@ -135,17 +193,12 @@ def analyze_vocal(path: str, bpm_override: float | None = None) -> dict:
     related = any(abs(ratio - r) < 0.03 for r in (0.5, 1.0, 2.0))
     offset = round(detected_offset % (60.0 / bpm), 3) if related else 0.0
 
-    chroma = librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=HOP)
     pc, mode, key_fallback = _detect_key(chroma, rms)
 
-    centroid = librosa.feature.spectral_centroid(y=y, sr=sr, hop_length=HOP)[0]
     n = min(len(centroid), len(rms))
     voiced = rms[:n] > 0.15 * rms.max()
     brightness = float(np.median(centroid[:n][voiced] if voiced.any() else centroid[:n]))
-
-    onset_times = librosa.onset.onset_detect(
-        onset_envelope=onset_env, sr=sr, hop_length=HOP, units="time"
-    )
+    onset_times = f["onset_times"]
 
     bars = bar_count(duration, bpm)
     return {

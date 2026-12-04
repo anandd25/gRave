@@ -200,10 +200,22 @@ def get_card(name: str, refresh: bool = False) -> dict:
 
 
 def gather(names: list[str]) -> tuple[list[dict], list[str]]:
-    """Cards for up to MAX_REFERENCES names, plus human-readable notices."""
+    """Cards for up to MAX_REFERENCES names, plus human-readable notices.
+
+    New references are researched in parallel (each is a web search plus an LLM call).
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import progress
+
+    wanted = names[:MAX_REFERENCES]
+    new = [n for n in wanted if not load_cached(n)]
+    if new:
+        progress.report(f"Researching {', '.join(new)}")
+    with ThreadPoolExecutor(max_workers=max(1, len(wanted))) as pool:
+        results = list(pool.map(get_card, wanted))
     cards, notices = [], []
-    for name in names[:MAX_REFERENCES]:
-        card = get_card(name)
+    for card in results:
         if card.get("error"):
             notices.append(f"{card['name']}: {card['error']}")
         else:

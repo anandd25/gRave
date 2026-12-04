@@ -262,6 +262,10 @@ def complete(system: str, user: str, max_answer: int | None = None) -> str:
             if not e.transient:
                 raise
             failures.append((cfg["provider"], str(e)))
+            if i + 1 < len(configs):
+                from . import progress
+
+                progress.report(f"{cfg['provider'].capitalize()} is busy, asking {configs[i + 1]['provider'].capitalize()}")
     if len(failures) == 1:
         raise LLMError(failures[0][1], transient=True)
     raise LLMError("All AI providers are busy right now: " + " | ".join(m for _, m in failures), transient=True)

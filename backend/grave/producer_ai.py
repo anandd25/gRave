@@ -6,7 +6,7 @@ Tavily web research adds concrete details about the style the user asks for.
 import json
 import re
 
-from . import genres, llm, references, research
+from . import genres, llm, progress, references, research
 from .arrange import _brief_wishes, rule_based_plan
 from .genres import GENRES
 from .instruments import CATALOG, catalog_prompt
@@ -280,6 +280,7 @@ def produce(analysis: dict, brief: str, genre: str, reanalyze, explicit_refs: st
     gids = {chosen} if chosen != genres.AUTO else {fallback_genre, genres.detect(brief) or fallback_genre}
     wants_custom = _wants_custom(brief) or any(c.get("custom_sounds") for c in cards)
     system = system_prompt(_focus(gids, brief) | set(ref_ids), wants_custom)
+    progress.report("The producer is writing your beat")
     try:
         plan, a = _ask_plan(system, user, build)
         model, fallback_note = _answered_by(cfg)
@@ -350,6 +351,7 @@ def revise(analysis: dict, plan: dict, message: str, reanalyze) -> dict:
     focus = _focus({current, target}, message, old) | set(references.instruments(cards))
     wants_custom = _wants_custom(message, old) or any(c.get("custom_sounds") for c in cards)
     system = system_prompt(focus, wants_custom) + REVISE_ADDENDUM
+    progress.report("The producer is making your changes")
     new, new_analysis = _ask_plan(system, user, build)
     changes, changed = diff_plans(old, new)
     model, fallback_note = _answered_by(llm.get_config())

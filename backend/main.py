@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from grave import auth, db, genres, llm, presets, producer_ai, research
+from grave import auth, db, genres, llm, presets, producer_ai, progress, research
 from grave.analysis import analyze_vocal
 from grave.audio_io import ALLOWED_SUFFIXES
 from grave.instruments import catalog_spec
@@ -28,6 +28,22 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_SESSIONS = 8
 
 app = FastAPI(title="gRave", description="Haunted AI audio studio backend")
+
+
+@app.on_event("startup")
+def _warm_up_analysis():
+    """Compile the audio analysis in the background right after boot (or waking from sleep)."""
+    from grave.analysis import warm_up
+
+    def run():
+        started = time.time()
+        try:
+            warm_up()
+            progress.log.warning("analysis warm-up done in %.1fs", time.time() - started)
+        except Exception as e:  # never block startup
+            progress.log.warning("analysis warm-up skipped: %s", e)
+
+    threading.Thread(target=run, daemon=True).start()
 
 # Uploaded vocals live in a temp folder so chat revisions can re-analyze them.
 SESSION_ROOT = Path(tempfile.mkdtemp(prefix="grave_"))
@@ -224,13 +240,21 @@ def _start_job(work) -> dict:
             JOBS.pop(jid, None)
         JOBS[job_id] = {"status": "pending", "created": now}
 
+    def set_stage(stage: str):
+        with _jobs_lock:
+            if job_id in JOBS:
+                JOBS[job_id]["stage"] = stage
+
     def run():
+        progress.bind(set_stage)
         try:
             outcome = {"status": "done", "result": work()}
         except HTTPException as e:
             outcome = {"status": "error", "code": e.status_code, "detail": e.detail}
         except Exception as e:  # never leave a job pending forever
             outcome = {"status": "error", "code": 500, "detail": f"Something went wrong: {type(e).__name__}"}
+        finally:
+            progress.finish()
         with _jobs_lock:
             JOBS[job_id].update(outcome)
 
@@ -244,7 +268,7 @@ def job_status(job_id: str):
     if job is None:
         raise HTTPException(404, "That job expired or the backend restarted. Try again.")
     if job["status"] == "pending":
-        return {"status": "pending", "elapsed": round(time.time() - job["created"])}
+        return {"status": "pending", "elapsed": round(time.time() - job["created"]), "stage": job.get("stage", "")}
     if job["status"] == "error":
         return {"status": "error", "code": job["code"], "detail": job["detail"]}
     return {"status": "done", "result": job["result"]}
@@ -273,6 +297,7 @@ async def produce(
     def work():
         try:
             try:
+                progress.report("Listening to your vocal")
                 analysis = analyze_vocal(str(path), bpm)
             except Exception as e:
                 raise HTTPException(422, f"Could not analyze that audio: {e}") from e
@@ -303,6 +328,7 @@ def revise(body: ReviseBody):
         return fresh
 
     def work():
+        progress.report("Reading your request")
         try:
             client_bpm = body.plan.get("bpm")
             if isinstance(client_bpm, (int, float)) and 60 <= client_bpm <= 200 and int(client_bpm) != session["analysis"]["bpm"]:

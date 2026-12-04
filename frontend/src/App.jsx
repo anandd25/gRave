@@ -52,6 +52,7 @@ export default function App() {
   const [history, setHistory] = useState([])
   const [stage, setStage] = useState('idle') // idle | listening | thinking
   const [chatBusy, setChatBusy] = useState(false)
+  const [jobStage, setJobStage] = useState('') // live step from the backend, e.g. "Researching Gunna… (12s)"
   const [rendering, setRendering] = useState(false)
   const [error, setError] = useState('')
   const [curseSettings, setCurseSettings] = useState(INITIAL_CURSE)
@@ -124,7 +125,12 @@ export default function App() {
 
   async function runProduce(wav, briefText) {
     setStage('thinking')
-    const res = await produce(wav, briefText, genre, refs)
+    let res
+    try {
+      res = await produce(wav, briefText, genre, refs, setJobStage)
+    } finally {
+      setJobStage('')
+    }
     const next = planToArr(res.plan, res.analysis)
     setAnalysis(res.analysis)
     setSessionId(res.session_id)
@@ -197,7 +203,8 @@ export default function App() {
     say({ role: 'user', text })
     setChatBusy(true)
     try {
-      const res = await revise(sessionId, { ...arrToPlan(arr), bpm: arr.bpm }, text)
+      const res = await revise(sessionId, { ...arrToPlan(arr), bpm: arr.bpm }, text, setJobStage)
+        .finally(() => setJobStage(''))
       setHistory((h) => [...h.slice(-19), { arr, analysis, vocalMix }])
       setArr(planToArr(res.plan, res.analysis, arr))
       setAnalysis(res.analysis)
@@ -395,10 +402,10 @@ export default function App() {
   }
 
   const progress = engine.duration ? engine.time / engine.duration : 0
-  const busyMsg =
-    stage === 'listening' ? 'Listening to your vocal…'
-      : stage === 'thinking' ? 'Researching references and planning your beat (new references can take up to a minute)…'
-        : rendering ? 'Building the sounds…' : ''
+  const busyMsg = jobStage
+    || (stage === 'listening' ? 'Listening to your vocal…'
+      : stage === 'thinking' ? 'Planning your beat…'
+        : rendering ? 'Building the sounds…' : '')
   const aiLabel =
     ai === undefined ? 'Checking backend…'
       : ai === null ? 'Backend offline'

@@ -109,33 +109,33 @@ export async function getGenres() {
   }
 }
 
-export async function produce(wavBlob, brief, genre, references, bpm) {
+export async function produce(wavBlob, brief, genre, references, onStage) {
   const form = new FormData()
   form.append('file', wavBlob, 'vocal.wav')
   form.append('brief', brief ?? '')
   form.append('genre', genre || 'auto')
   form.append('references', references ?? '')
-  if (bpm) form.append('bpm', String(bpm))
+  onStage?.('Uploading your vocal')
   const { job_id: jobId } = await (await request('/api/produce', { method: 'POST', body: form })).json()
-  return waitForJob(jobId)
+  return waitForJob(jobId, onStage)
 }
 
-export async function revise(sessionId, plan, message) {
+export async function revise(sessionId, plan, message, onStage) {
   const { job_id: jobId } = await (await postJson('/api/revise', { session_id: sessionId, plan, message })).json()
-  return waitForJob(jobId)
+  return waitForJob(jobId, onStage)
 }
 
 // Slow work runs as a backend job; poll until it finishes so no single request is long
 // enough for a hosting proxy to cut it off.
-const POLL_MS = 2000
 const MAX_WAIT_MS = 5 * 60 * 1000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function waitForJob(jobId) {
+async function waitForJob(jobId, onStage) {
   const started = Date.now()
   let misses = 0
   while (Date.now() - started < MAX_WAIT_MS) {
-    await sleep(POLL_MS)
+    // Poll quickly at first (cached references finish in seconds), then back off.
+    await sleep(Date.now() - started < 10000 ? 800 : 2000)
     let job
     try {
       job = await (await request(`/api/jobs/${encodeURIComponent(jobId)}`)).json()
@@ -144,6 +144,7 @@ async function waitForJob(jobId) {
       if (/expired|restarted/i.test(e.message) || ++misses >= 5) throw e
       continue // one flaky poll is fine; keep waiting
     }
+    if (job.status === 'pending' && job.stage) onStage?.(`${job.stage}… (${job.elapsed}s)`)
     if (job.status === 'done') return job.result
     if (job.status === 'error') {
       throw new Error(typeof job.detail === 'string' ? job.detail : `Request failed (${job.code})`)
