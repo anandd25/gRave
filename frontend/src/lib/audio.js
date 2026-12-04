@@ -53,6 +53,40 @@ export async function resampleMono(buffer, rate = 22050) {
   return ctx.startRendering()
 }
 
+// Stereo (or mono) 16-bit PCM WAV, keeping every channel. Used for exports.
+export function audioBufferToStereoWav(buffer) {
+  const channels = Math.min(2, buffer.numberOfChannels)
+  const n = buffer.length
+  const bytes = n * channels * 2
+  const out = new DataView(new ArrayBuffer(44 + bytes))
+  const str = (o, s) => [...s].forEach((ch, i) => out.setUint8(o + i, ch.charCodeAt(0)))
+  str(0, 'RIFF'); out.setUint32(4, 36 + bytes, true); str(8, 'WAVE'); str(12, 'fmt ')
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, channels, true)
+  out.setUint32(24, buffer.sampleRate, true); out.setUint32(28, buffer.sampleRate * channels * 2, true)
+  out.setUint16(32, channels * 2, true); out.setUint16(34, 16, true); str(36, 'data'); out.setUint32(40, bytes, true)
+  const data = Array.from({ length: channels }, (_, c) => buffer.getChannelData(c))
+  let o = 44
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < channels; c++) {
+      const s = Math.max(-1, Math.min(1, data[c][i]))
+      out.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true)
+      o += 2
+    }
+  }
+  return new Blob([out], { type: 'audio/wav' })
+}
+
+export function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 export function formatTime(seconds) {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds % 60)

@@ -121,6 +121,52 @@ export function useEngine(mix, reverb) {
     [getCtx, setBuffer],
   )
 
+  // Mix every track offline exactly like playback (volume, mute/solo, pan, reverb sends)
+  // into one stereo buffer, then normalize so the loudest peak sits just under 0 dBFS.
+  // `include`: 'all' (full mix), 'beat' (no vocal) or 'vocal' (vocal only).
+  const renderMix = useCallback(async (include = 'all') => {
+    const entries = Object.entries(buffersRef.current).filter(([id]) =>
+      include === 'all' ? true : include === 'vocal' ? id === 'vocal' : id !== 'vocal')
+    if (!entries.length) throw new Error('Nothing to export yet.')
+    const rate = 44100
+    const tail = 2.5 // let reverb and ringing notes fade out
+    const total = Math.max(...entries.map(([, b]) => b.duration)) + tail
+    const ctx = new OfflineAudioContext(2, Math.ceil(total * rate), rate)
+    const conv = ctx.createConvolver()
+    conv.buffer = makeImpulse(ctx)
+    conv.connect(ctx.destination)
+    const anySolo = entries.some(([id]) => mix[id]?.solo)
+    for (const [id, buffer] of entries) {
+      const m = mix[id]
+      if (!m || m.mute || (anySolo && !m.solo)) continue
+      const src = ctx.createBufferSource()
+      const gain = ctx.createGain()
+      const pan = ctx.createStereoPanner()
+      const send = ctx.createGain()
+      src.buffer = buffer
+      gain.gain.value = m.volume
+      pan.pan.value = id === 'vocal' ? 0 : (m.fx?.pan ?? 0)
+      send.gain.value = (id === 'vocal' ? reverb : (m.fx?.reverb ?? 0)) * 0.9
+      src.connect(gain)
+      gain.connect(pan).connect(ctx.destination)
+      gain.connect(send).connect(conv)
+      src.start()
+    }
+    const out = await ctx.startRendering()
+    let peak = 0
+    for (let c = 0; c < out.numberOfChannels; c++) {
+      const d = out.getChannelData(c)
+      for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]))
+    }
+    if (!peak) throw new Error('The mix is silent. Unmute something first.')
+    const g = 0.89 / peak // about -1 dBFS
+    for (let c = 0; c < out.numberOfChannels; c++) {
+      const d = out.getChannelData(c)
+      for (let i = 0; i < d.length; i++) d[i] *= g
+    }
+    return out
+  }, [mix, reverb])
+
   // Audition a sound (library preview) without touching the arrangement. One at a time.
   const previewRef = useRef(null)
   const preview = useCallback(
@@ -148,5 +194,5 @@ export function useEngine(mix, reverb) {
     [],
   )
 
-  return { peaks, playing, time, duration, play, stop, loadVocal, setBuffer, removeBuffer, preview }
+  return { peaks, playing, time, duration, play, stop, loadVocal, setBuffer, removeBuffer, preview, renderMix }
 }

@@ -3,7 +3,7 @@ import {
   curse, deletePreset, getGenres, getInstruments, getMe, getPatchSpec, getPresets, getStatus, logout, produce, revise,
   savePreset,
 } from './lib/api'
-import { audioBufferToWav, resampleMono } from './lib/audio'
+import { audioBufferToStereoWav, audioBufferToWav, downloadBlob, resampleMono } from './lib/audio'
 import {
   addBlockedReason, addRegion, applyPresetToLayer, arrToPlan, duplicateBlockedReason, duplicateLayer, layerFromPreset,
   moveLayer, planToArr, presetFromLayer, regionsText,
@@ -59,10 +59,12 @@ export default function App() {
   const [curseBusy, setCurseBusy] = useState(false)
   const [cursed, setCursed] = useState(false)
   const [curseStatus, setCurseStatus] = useState('')
+  const [exporting, setExporting] = useState(false)
 
   const wavRef = useRef(null) // the clean vocal as full-quality WAV (playback, curse FX)
   const analysisWavRef = useRef(null) // smaller 22.05 kHz mono copy, uploaded for analysis
   const sigRef = useRef({})
+  const renderingRef = useRef(false) // true from an edit until its sounds are rebuilt (covers the debounce)
 
   const mix = useMemo(
     () => ({ vocal: vocalMix, ...Object.fromEntries((arr?.layers ?? []).map((l) => [l.id, l])) }),
@@ -87,6 +89,7 @@ export default function App() {
   useEffect(() => {
     if (!arr) return undefined
     let cancelled = false
+    renderingRef.current = true
     const timer = setTimeout(async () => {
       const info = { bpm: arr.bpm, key: arr.key, bars: arr.bars, offset: arr.offset, swing: arr.swing }
       const live = new Set(arr.layers.map((l) => l.id))
@@ -113,6 +116,7 @@ export default function App() {
         rendered = true
       }
       setRendering(false)
+      renderingRef.current = false
       if (rendered && engineRef.current.playing) engineRef.current.play()
     }, 250)
     return () => {
@@ -403,6 +407,26 @@ export default function App() {
     }
   }
 
+  // ---- export ----
+  async function handleExport(include) {
+    if (!arr) return
+    setExporting(true)
+    try {
+      // Sounds re-render ~250 ms after an edit; wait so the file matches what's on screen.
+      for (let i = 0; i < 40 && renderingRef.current; i++) await new Promise((r) => setTimeout(r, 250))
+      const buffer = await engine.renderMix(include)
+      const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+      const part = { all: 'mix', beat: 'beat', vocal: 'vocal' }[include]
+      const name = ['grave', slug(arr.genreName), `${arr.bpm}bpm`, slug(arr.keyLabel), part].filter(Boolean).join('_')
+      downloadBlob(audioBufferToStereoWav(buffer), `${name}.wav`)
+      say({ role: 'ai', text: `Exported ${name}.wav (${Math.round(buffer.duration)}s, stereo, 44.1 kHz).` })
+    } catch (e) {
+      say({ role: 'ai', error: true, text: `Export failed: ${e.message}` })
+    } finally {
+      setExporting(false)
+    }
+  }
+
   async function handleRestore() {
     await engine.loadVocal(wavRef.current)
     setCursed(false)
@@ -485,6 +509,8 @@ export default function App() {
           status={busyMsg}
           onPlay={engine.play}
           onStop={engine.stop}
+          exporting={exporting}
+          onExport={handleExport}
         />
 
         <main className="grid flex-1 gap-4 lg:grid-cols-[1fr_22rem]">
