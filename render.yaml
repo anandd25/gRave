@@ -18,8 +18,6 @@ services:
         value: "3.12.8"          # well-supported by librosa / numba / pedalboard wheels
       - key: GRAVE_SESSION_SECRET
         generateValue: true       # stable login-cookie secret (the disk is wiped on every deploy)
-      - key: GEMINI_API_KEY
-        sync: false
       - key: GROQ_API_KEY
         sync: false
       - key: TAVILY_API_KEY
