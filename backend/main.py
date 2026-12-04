@@ -3,6 +3,8 @@ import atexit
 import json
 import shutil
 import tempfile
+import threading
+import time
 import uuid
 from collections import OrderedDict
 from pathlib import Path
@@ -203,7 +205,52 @@ async def analyze(file: UploadFile = File(...), bpm: float | None = Form(None)):
             raise HTTPException(422, f"Could not analyze that audio: {e}") from e
 
 
-@app.post("/api/produce")
+# ---- background jobs -----------------------------------------------------------------
+# Producing a beat can take a minute (analysis + LLM + web research). Hosting proxies
+# (e.g. Vercel in front of Render) cut long requests off, so slow work runs in a thread:
+# the POST returns a job id at once and the browser polls GET /api/jobs/{id}.
+
+JOBS: dict[str, dict] = {}
+JOB_TTL = 15 * 60  # seconds a finished job is kept
+_jobs_lock = threading.Lock()
+
+
+def _start_job(work) -> dict:
+    """Run `work()` in a thread. Its return value is the result; HTTPException becomes an error."""
+    job_id = uuid.uuid4().hex
+    now = time.time()
+    with _jobs_lock:
+        for jid in [j for j, v in JOBS.items() if now - v["created"] > JOB_TTL]:
+            JOBS.pop(jid, None)
+        JOBS[job_id] = {"status": "pending", "created": now}
+
+    def run():
+        try:
+            outcome = {"status": "done", "result": work()}
+        except HTTPException as e:
+            outcome = {"status": "error", "code": e.status_code, "detail": e.detail}
+        except Exception as e:  # never leave a job pending forever
+            outcome = {"status": "error", "code": 500, "detail": f"Something went wrong: {type(e).__name__}"}
+        with _jobs_lock:
+            JOBS[job_id].update(outcome)
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"job_id": job_id}
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str):
+    job = JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(404, "That job expired or the backend restarted. Try again.")
+    if job["status"] == "pending":
+        return {"status": "pending", "elapsed": round(time.time() - job["created"])}
+    if job["status"] == "error":
+        return {"status": "error", "code": job["code"], "detail": job["detail"]}
+    return {"status": "done", "result": job["result"]}
+
+
+@app.post("/api/produce", status_code=202)
 async def produce(
     file: UploadFile = File(...),
     brief: str = Form(""),
@@ -211,34 +258,41 @@ async def produce(
     references: str = Form(""),
     bpm: float | None = Form(None),
 ):
-    """Analyze the vocal, then let the AI producer plan the beat around it."""
+    """Save the vocal, then analyze it and plan the beat in a background job."""
     if genre != genres.AUTO and not genres.valid(genre):
         raise HTTPException(422, f"Unknown genre '{genre[:40]}'.")
     session_id = uuid.uuid4().hex
     folder = SESSION_ROOT / session_id
     try:
         path = await _save_upload(file, folder)
-        try:
-            analysis = await run_in_threadpool(analyze_vocal, str(path), bpm)
-        except Exception as e:
-            raise HTTPException(422, f"Could not analyze that audio: {e}") from e
-
-        def reanalyze(new_bpm: int) -> dict:  # half/double time for the genre
-            return analyze_vocal(str(path), new_bpm)
-
-        result = await run_in_threadpool(
-            producer_ai.produce, analysis, brief[:1000], genre, reanalyze, references[:300]
-        )
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise
-    _remember(session_id, path, result["analysis"])
-    return {"session_id": session_id, **result}
+    brief, references = brief[:1000], references[:300]
+
+    def work():
+        try:
+            try:
+                analysis = analyze_vocal(str(path), bpm)
+            except Exception as e:
+                raise HTTPException(422, f"Could not analyze that audio: {e}") from e
+
+            def reanalyze(new_bpm: int) -> dict:  # half/double time for the genre
+                return analyze_vocal(str(path), new_bpm)
+
+            result = producer_ai.produce(analysis, brief, genre, reanalyze, references)
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        _remember(session_id, path, result["analysis"])
+        return {"session_id": session_id, **result}
+
+    return _start_job(work)
 
 
-@app.post("/api/revise")
+@app.post("/api/revise", status_code=202)
 def revise(body: ReviseBody):
-    """Apply a chat request to the current plan using the AI producer."""
+    """Apply a chat request to the current plan using the AI producer (background job)."""
     session = SESSIONS.get(body.session_id)
     if session is None:
         raise HTTPException(404, "That session expired (the backend restarted). Re-add your vocal.")
@@ -248,15 +302,18 @@ def revise(body: ReviseBody):
         session["analysis"] = fresh
         return fresh
 
-    try:
-        client_bpm = body.plan.get("bpm")
-        if isinstance(client_bpm, (int, float)) and 60 <= client_bpm <= 200 and int(client_bpm) != session["analysis"]["bpm"]:
-            reanalyze(int(client_bpm))  # the UI is at a different tempo (e.g. after undo)
-        return producer_ai.revise(session["analysis"], body.plan, body.message, reanalyze)
-    except LLMError as e:
-        raise HTTPException(503, str(e)) from e
-    except PlanError as e:
-        raise HTTPException(502, f"The AI answered, but not with a usable plan: {e}") from e
+    def work():
+        try:
+            client_bpm = body.plan.get("bpm")
+            if isinstance(client_bpm, (int, float)) and 60 <= client_bpm <= 200 and int(client_bpm) != session["analysis"]["bpm"]:
+                reanalyze(int(client_bpm))  # the UI is at a different tempo (e.g. after undo)
+            return producer_ai.revise(session["analysis"], body.plan, body.message, reanalyze)
+        except LLMError as e:
+            raise HTTPException(503, str(e)) from e
+        except PlanError as e:
+            raise HTTPException(502, f"The AI answered, but not with a usable plan: {e}") from e
+
+    return _start_job(work)
 
 
 @app.post("/api/curse")

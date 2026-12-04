@@ -21,6 +21,10 @@ async function request(path, options) {
     } catch {
       /* not JSON */
     }
+    // A proxy gave up waiting (Vercel, or the Vite dev proxy): say so instead of "waking up".
+    if (!detail && res.status === 504 && !LOCAL) {
+      throw new Error('The request took too long and the connection was cut. Try again; it is usually faster the second time.')
+    }
     // The Vite dev proxy answers 500/502/504 with no JSON when nothing listens on :8000.
     if (!detail && [500, 502, 503, 504].includes(res.status)) throw new Error(BACKEND_HINT)
     throw new Error(detail || `Request failed (${res.status})`)
@@ -112,17 +116,40 @@ export async function produce(wavBlob, brief, genre, references, bpm) {
   form.append('genre', genre || 'auto')
   form.append('references', references ?? '')
   if (bpm) form.append('bpm', String(bpm))
-  return (await request('/api/produce', { method: 'POST', body: form })).json()
+  const { job_id: jobId } = await (await request('/api/produce', { method: 'POST', body: form })).json()
+  return waitForJob(jobId)
 }
 
 export async function revise(sessionId, plan, message) {
-  return (
-    await request('/api/revise', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, plan, message }),
-    })
-  ).json()
+  const { job_id: jobId } = await (await postJson('/api/revise', { session_id: sessionId, plan, message })).json()
+  return waitForJob(jobId)
+}
+
+// Slow work runs as a backend job; poll until it finishes so no single request is long
+// enough for a hosting proxy to cut it off.
+const POLL_MS = 2000
+const MAX_WAIT_MS = 5 * 60 * 1000
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+async function waitForJob(jobId) {
+  const started = Date.now()
+  let misses = 0
+  while (Date.now() - started < MAX_WAIT_MS) {
+    await sleep(POLL_MS)
+    let job
+    try {
+      job = await (await request(`/api/jobs/${encodeURIComponent(jobId)}`)).json()
+      misses = 0
+    } catch (e) {
+      if (/expired|restarted/i.test(e.message) || ++misses >= 5) throw e
+      continue // one flaky poll is fine; keep waiting
+    }
+    if (job.status === 'done') return job.result
+    if (job.status === 'error') {
+      throw new Error(typeof job.detail === 'string' ? job.detail : `Request failed (${job.code})`)
+    }
+  }
+  throw new Error('The producer is taking unusually long. Try again in a minute.')
 }
 
 export async function curse(wavBlob, settings) {
