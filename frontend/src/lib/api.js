@@ -115,9 +115,17 @@ export async function produce(wavBlob, brief, genre, references, onStage) {
   form.append('brief', brief ?? '')
   form.append('genre', genre || 'auto')
   form.append('references', references ?? '')
-  onStage?.('Uploading your vocal')
-  const { job_id: jobId } = await (await request('/api/produce', { method: 'POST', body: form })).json()
-  return waitForJob(jobId, onStage)
+  // If the backend restarts mid-job (a deploy going live, or a memory restart on free
+  // hosting), the job is lost. Start it again once, automatically.
+  for (let attempt = 0; ; attempt++) {
+    onStage?.(attempt ? 'The backend restarted, starting your beat again' : 'Uploading your vocal')
+    const { job_id: jobId } = await (await request('/api/produce', { method: 'POST', body: form })).json()
+    try {
+      return await waitForJob(jobId, onStage)
+    } catch (e) {
+      if (attempt > 0 || !/expired|restarted/i.test(e.message)) throw e
+    }
+  }
 }
 
 export async function revise(sessionId, plan, message, onStage) {

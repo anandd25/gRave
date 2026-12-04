@@ -103,8 +103,9 @@ def _bar_notes(chroma, rms, frame_sec, bpm, bars, offset, key_pc) -> list:
 # The expensive part (decoding + spectral features) depends only on the audio, not on the
 # tempo, so it is computed once per file and reused when the tempo is folded to half/double.
 _FEATURES: "OrderedDict[tuple, dict]" = OrderedDict()
-_FEATURES_MAX = 8
+_FEATURES_MAX = 3  # small: free hosting has 512 MB
 _features_lock = threading.Lock()
+_compute_lock = threading.Lock()  # one heavy analysis at a time keeps peak memory low
 
 
 def _features(p) -> dict:
@@ -117,25 +118,31 @@ def _features(p) -> dict:
             _FEATURES.move_to_end(key)
             return _FEATURES[key]
 
-    y, sr = librosa.load(str(p), sr=ANALYSIS_SR, mono=True, duration=MAX_SECONDS)
-    if y.size < sr // 2:
-        raise ValueError("Audio is too short to analyze (need at least half a second).")
-    onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP)
-    tempo, beat_frames = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr, hop_length=HOP)
-    # One STFT shared by chroma and brightness. chroma_stft is many times faster than
-    # chroma_cqt and plenty for key and dominant-note detection on a vocal.
-    S = np.abs(librosa.stft(y, hop_length=HOP)) ** 2
-    feats = {
-        "sr": sr,
-        "duration": float(librosa.get_duration(y=y, sr=sr)),
-        "rms": librosa.feature.rms(y=y, hop_length=HOP)[0],
-        "onset_env": onset_env,
-        "tempo": float(np.atleast_1d(tempo)[0]),
-        "beat_frames": beat_frames,
-        "chroma": librosa.feature.chroma_stft(S=S, sr=sr, hop_length=HOP),
-        "centroid": librosa.feature.spectral_centroid(S=np.sqrt(S), sr=sr, hop_length=HOP)[0],
-        "onset_times": librosa.onset.onset_detect(onset_envelope=onset_env, sr=sr, hop_length=HOP, units="time"),
-    }
+    with _compute_lock:
+        y, sr = librosa.load(str(p), sr=ANALYSIS_SR, mono=True, duration=MAX_SECONDS)
+        if y.size < sr // 2:
+            raise ValueError("Audio is too short to analyze (need at least half a second).")
+        onset_env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP)
+        tempo, beat_frames = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr, hop_length=HOP)
+        # One STFT shared by chroma and brightness. chroma_stft is many times faster than
+        # chroma_cqt and plenty for key and dominant-note detection on a vocal.
+        mag = np.abs(librosa.stft(y, hop_length=HOP))
+        centroid = librosa.feature.spectral_centroid(S=mag, sr=sr, hop_length=HOP)[0]
+        mag **= 2  # power spectrum in place, no second copy
+        chroma = librosa.feature.chroma_stft(S=mag, sr=sr, hop_length=HOP)
+        del mag  # the spectrogram is the biggest array; free it before caching
+        feats = {
+            "sr": sr,
+            "duration": float(librosa.get_duration(y=y, sr=sr)),
+            "rms": librosa.feature.rms(y=y, hop_length=HOP)[0],
+            "onset_env": onset_env,
+            "tempo": float(np.atleast_1d(tempo)[0]),
+            "beat_frames": beat_frames,
+            "chroma": chroma,
+            "centroid": centroid,
+            "onset_times": librosa.onset.onset_detect(onset_envelope=onset_env, sr=sr, hop_length=HOP, units="time"),
+        }
+        del y
     with _features_lock:
         _FEATURES[key] = feats
         while len(_FEATURES) > _FEATURES_MAX:
