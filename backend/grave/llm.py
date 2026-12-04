@@ -10,7 +10,11 @@ from pathlib import Path
 
 import httpx
 
-TIMEOUT = 120.0
+# A healthy answer arrives well within this. When a free model is overloaded it can hang
+# for minutes instead of saying "busy", so give up early and let the next provider answer.
+TIMEOUT = httpx.Timeout(50.0, connect=10.0)
+COOLDOWN_SEC = 180  # after a provider times out or is overloaded, try the others first for 3 minutes
+_cooldown: dict[str, float] = {}
 GROQ_BASE = "https://api.groq.com/openai/v1"
 # Groq retired its free Llama models in Aug 2026. If this 404s, the error lists live models.
 GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
@@ -247,13 +251,20 @@ def complete(system: str, user: str, max_answer: int | None = None) -> str:
     Tries the main provider first; when it is overloaded, rate-limited or unreachable,
     tries the next configured provider (e.g. Gemini, then Groq).
     """
+    import time
+
     configs = get_configs()
     if not configs:
         raise LLMError("No AI model configured. Add a key to backend/.env (see backend/.env.example).")
+    # A provider that just timed out or was overloaded goes to the back of the line for a while,
+    # so the next beat doesn't wait on it again.
+    now = time.time()
+    configs.sort(key=lambda c: _cooldown.get(c["provider"], 0) > now)
     failures = []
     for i, cfg in enumerate(configs):
         try:
             text = _complete_with(cfg, system, user, max_answer)
+            _cooldown.pop(cfg["provider"], None)
             last_used.clear()
             last_used.update(provider=cfg["provider"], model=cfg["model"], fallback=i > 0,
                              skipped=[f[0] for f in failures])
@@ -261,6 +272,7 @@ def complete(system: str, user: str, max_answer: int | None = None) -> str:
         except LLMError as e:
             if not e.transient:
                 raise
+            _cooldown[cfg["provider"]] = time.time() + COOLDOWN_SEC
             failures.append((cfg["provider"], str(e)))
             if i + 1 < len(configs):
                 from . import progress
@@ -354,6 +366,8 @@ def _complete_with(cfg: dict, system: str, user: str, max_answer: int | None) ->
     except httpx.HTTPStatusError as e:
         code = e.response.status_code
         raise LLMError(_explain(cfg, e), transient=code == 429 or code in OVERLOAD_CODES) from None
+    except httpx.TimeoutException:
+        raise LLMError(f"{cfg['provider']} is very slow right now (no answer in 50s).", transient=True) from None
     except httpx.HTTPError as e:
         if "CERTIFICATE_VERIFY_FAILED" in str(e):
             raise LLMError(
